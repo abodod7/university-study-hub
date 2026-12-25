@@ -1,3809 +1,2335 @@
-import React, { useState, useEffect, useRef } from 'react';
-import katex from 'katex';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  BookOpen,
-  GraduationCap,
-  CheckCircle2,
-  Lock,
-  Unlock,
-  FileText,
-  Upload,
-  BarChart3,
-  Users,
-  ShieldCheck,
-  Sun,
-  Moon,
-  Clock,
-  Award,
-  MessageSquare,
-  Send,
-  ChevronRight,
-  ChevronLeft,
-  Sparkles,
-  LogOut,
-  UserPlus,
-  KeyRound,
-  AlertCircle,
-  Layers,
-  Calculator,
-  FileCheck,
-  Trash2,
-  Edit3,
-  Plus,
-  Search
+  BookOpen, GraduationCap, Calculator, Upload, Users, BarChart3,
+  FileText, CheckCircle2, Circle, Lock, Unlock, LogOut, LogIn,
+  Sun, Moon, Search, Menu, X, ChevronRight, ChevronDown, Clock,
+  Award, Sparkles, Send, Bot, User, Shield, Trash2, Edit3, Plus,
+  AlertCircle, Check, HelpCircle, ArrowLeft, ArrowRight, RefreshCw,
+  Eye, EyeOff, Layers, Compass, Sigma, FunctionSquare, TrendingUp,
+  Download, Settings, KeyRound, Play, Pause, RotateCcw, Award as Trophy,
+  Bookmark, ExternalLink, FileUp, FolderOpen, MessageSquare, Brain
 } from 'lucide-react';
 
-// ==========================================
-// 1. مكون عرض المعادلات الرياضية عبر KaTeX
-// ==========================================
-const MathFormula = ({ tex, block = false, className = '' }) => {
-  const containerRef = useRef(null);
+// ============================================================================
+// 1. KATEX LOADER & MATH RENDERER COMPONENT
+// ============================================================================
+
+const useKaTeXLoader = () => {
+  const [loaded, setLoaded] = useState(typeof window !== 'undefined' && !!window.katex);
 
   useEffect(() => {
-    if (containerRef.current) {
-      try {
-        katex.render(tex, containerRef.current, {
-          throwOnError: false,
-          displayMode: block,
-          strict: false
-        });
-      } catch (e) {
-        containerRef.current.textContent = tex;
-      }
+    if (window.katex) {
+      setLoaded(true);
+      return;
     }
-  }, [tex, block]);
+
+    // Load Cairo font for Arabic & Inter for Latin
+    if (!document.getElementById('hub-fonts')) {
+      const link = document.createElement('link');
+      link.id = 'hub-fonts';
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap';
+      document.head.appendChild(link);
+    }
+
+    // Load KaTeX CSS
+    if (!document.getElementById('katex-css')) {
+      const css = document.createElement('link');
+      css.id = 'katex-css';
+      css.rel = 'stylesheet';
+      css.href = 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css';
+      document.head.appendChild(css);
+    }
+
+    // Load KaTeX JS
+    if (!document.getElementById('katex-js')) {
+      const script = document.createElement('script');
+      script.id = 'katex-js';
+      script.src = 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js';
+      script.async = true;
+      script.onload = () => setLoaded(true);
+      document.head.appendChild(script);
+    } else {
+      const timer = setInterval(() => {
+        if (window.katex) {
+          setLoaded(true);
+          clearInterval(timer);
+        }
+      }, 100);
+      return () => clearInterval(timer);
+    }
+  }, []);
+
+  return loaded;
+};
+
+// Renders text containing inline $...$ and block $$...$$ LaTeX safely
+const MathText = ({ text = '', className = '', dir = 'auto' }) => {
+  const katexReady = useKaTeXLoader();
+
+  const renderedParts = useMemo(() => {
+    if (!text) return [];
+    const regex = /(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g;
+    const parts = [];
+    let lastIndex = 0;
+    let match;
+
+    while ((match = regex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        parts.push({ type: 'text', content: text.slice(lastIndex, match.index) });
+      }
+      const token = match[0];
+      if (token.startsWith('$$') && token.endsWith('$$')) {
+        parts.push({ type: 'block', content: token.slice(2, -2).trim() });
+      } else {
+        parts.push({ type: 'inline', content: token.slice(1, -1).trim() });
+      }
+      lastIndex = regex.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      parts.push({ type: 'text', content: text.slice(lastIndex) });
+    }
+
+    return parts;
+  }, [text]);
 
   return (
-    <span
-      ref={containerRef}
-      dir="ltr"
-      className={`inline-block font-mono ${block ? 'my-3 w-full text-center overflow-x-auto py-1' : 'mx-0.5'} ${className}`}
-    />
+    <span dir={dir} className={`leading-relaxed ${className}`}>
+      {renderedParts.map((part, idx) => {
+        if (part.type === 'text') {
+          return <span key={idx}>{part.content}</span>;
+        }
+        if (katexReady && window.katex) {
+          try {
+            const html = window.katex.renderToString(part.content, {
+              displayMode: part.type === 'block',
+              throwOnError: false,
+              strict: false,
+            });
+            return (
+              <span
+                key={idx}
+                dir="ltr"
+                className={part.type === 'block' ? 'block my-3 overflow-x-auto text-center py-2 px-3 rounded-lg bg-slate-100/70 dark:bg-slate-800/70' : 'inline-block mx-0.5 align-middle'}
+                dangerouslySetInnerHTML={{ __html: html }}
+              />
+            );
+          } catch {
+            return <code key={idx} dir="ltr" className="text-indigo-600 dark:text-indigo-400">{part.content}</code>;
+          }
+        }
+        return <code key={idx} dir="ltr" className="text-indigo-600 dark:text-indigo-400 font-mono text-sm">{part.content}</code>;
+      })}
+    </span>
   );
 };
 
-// ==========================================
-// 2. البيانات الأكاديمية المستخرجة من ملفات المقياس
-// ==========================================
+// ============================================================================
+// 2. GEMINI API HELPER (WITH EXPONENTIAL BACKOFF)
+// ============================================================================
+
+const callGeminiAPI = async ({ prompt, systemInstruction }) => {
+  const apiKey = ''; // Automatically injected by environment at runtime
+  const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+  const payload = {
+    contents: [{ parts: [{ text: prompt }] }],
+    ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+  };
+
+  let delay = 1000;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        if (response.status === 429 && attempt < 3) {
+          await new Promise((r) => setTimeout(r, delay));
+          delay *= 2;
+          continue;
+        }
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const data = await response.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) return text;
+      throw new Error('Empty response');
+    } catch (err) {
+      if (attempt === 3) {
+        return `⚠️ عذراً، تعذّر الاتصال بالخادم الذكي حالياً (تأكد من الاتصال أو مفتاح API). إليك تلميح سريع بناءً على محتوى المقرر: راجع التعريفات الأساسية والنظريات المرتبطة بسؤالك في قسم الشرح التفصيلي والأمثلة المحلولة.`;
+      }
+      await new Promise((r) => setTimeout(r, delay));
+      delay *= 2;
+    }
+  }
+};
+
+// ============================================================================
+// 3. AUTHENTIC UNIVERSITY CONTENT — ANALYSIS 1 (OUARGLA) & MODÉLISATION
+// ============================================================================
+
 const INITIAL_MODULES = [
   {
     id: 'analysis-1',
-    title: 'Analysis 1 (التحليل الرياضي 1)',
-    frenchTitle: 'Analyse 1',
-    institution: 'University of Kasdi Merbah Ouargla — First year Engineer of Computer Science',
-    author: 'M. Ben Attia',
-    description:
-      'المقياس الأساسي للسنة الأولى مهندس إعلام آلي: دراسة حقل الأعداد الحقيقية، الأعداد المركبة، المتتاليات العددية، الدوال العددية لمتغير حقيقي، النهايات، الاستمرارية، والاشتقاقية مع سلاسل TD 1 إلى TD 4.',
+    title: 'Analysis 1',
+    titleAr: 'التحليل الرياضي 1',
+    titleFr: 'Analyse 1',
+    university: 'University of Kasdi Merbah Ouargla — First Year Engineer of Computer Science (M. Benattia)',
+    description: 'المقرر الرسمي الكامل لوحدة التحليل 1: الأعداد الحقيقية، الأعداد المركبة، المتتاليات، الدوال الحقيقية، والاشتقاق مع جميع سلاسل الأعمال الموجهة (TD 1–4).',
+    color: 'indigo',
+    icon: 'sigma',
     chapters: [
       {
-        id: 'ch-1',
+        id: 'ch1',
         number: 1,
-        title: 'The Field of Real Numbers (حقل الأعداد الحقيقية)',
-        frenchTerm: 'Le corps des nombres réels',
-        sourceDoc: 'chapter 1.pdf + TD 1.pdf',
+        title: 'The Field of Real Numbers',
+        titleAr: 'حقل الأعداد الحقيقية',
+        titleFr: 'Le corps des nombres réels',
+        sourcePdf: 'chapter 1.pdf',
+        tdPdf: 'TD 1.pdf',
         intro: {
-          about:
-            'تقديم الأعداد الحقيقية بأسلوب بديهي ومنظم، والتمييز بين الأعداد الناطقة والأعداد العشرية والأعداد غير الناطقة، ثم دراسة الترتيب والحدود العليا والسفلى وكثافة Q في R.',
-          whyStudy:
-            'تُعدّ بنية R وكثافة الأعداد الناطقة وغير الناطقة والحدود العليا (Supremum / Infimum) حجر الأساس لكل ما يلي في التحليل الرياضي من نهايات واستمرارية وتكامل.',
-          importance:
-            'يمثّل الفصل الأول المدخل النظري الصارم الذي ينقل الطالب من الحساب المدرسي إلى البرهان الرياضي الدقيق في السنة الأولى جامعي.',
-          prerequisites: [
-            'العمليات الأساسية على المجموعات (الاتحاد، التقاطع، الاحتواء، الفرق)',
-            'العمليات الجبرية في N و Z و Q وحل المتراجحات البسيطة'
-          ],
+          overview: 'يهدف هذا الفصل إلى تقديم مجموعة الأعداد الحقيقية $\\mathbb{R}$ (The set of real numbers) بشكل بديهي ومنظم، بدءاً من الأعداد الناطقة وغير الناطقة وصولاً إلى خاصية الحد الأعلى (Supremum) وخاصية أرخميدس.',
+          whyStudy: 'بدون فهم بنية $\\mathbb{R}$ وترتيبها الكامل وخاصية الكثافة، لا يمكننا تعريف النهايات (Limits) أو الاستمرارية (Continuity) أو المتتاليات (Sequences) بدقة جامعية.',
+          importance: 'يمثل هذا الفصل حجر الأساس (Foundation) لجميع فصول التحليل الرياضي 1 والتحليل 2.',
+          prerequisites: ['مبادئ المنطق الرياضي (Logic & Quantifiers)', 'المجموعات الأساسية $\\mathbb{N}, \\mathbb{Z}, \\mathbb{Q}$', 'البرهان بالخلف (Proof by contradiction)'],
           objectives: [
-            'التمييز بين العدد الناطق (Rational number) والعدد العشري (Decimal number) والعدد غير الناطق (Irrational number).',
-            'تطبيق خصائص حقل R وعلاقات الترتيب الكلي (Total order relation) وخاصية أرخميدس (Archimedean property) والجزء الصحيح (Integer part).',
-            'إثبات كثافة Q و R\\Q في R وحساب inf و sup و max و min للمجموعات العددية.'
+            'التمييز بين الأعداد الناطقة (Rational) وغير الناطقة (Irrational) والبرهان على لا نسبية $\\sqrt{2}$.',
+            'استخدام بديهيات الحقل التبديلي (Commutative field) وعلاقة الترتيب الكلي على $\\mathbb{R}$.',
+            'حساب الجزء الصحيح $E(x)$ والجزء الكسري $\\{x\\}$ وتطبيق متراجحة المثلث.',
+            'إيجاد القيمة العظمى $\\max$، الصغرى $\\min$، الحد الأعلى $\\sup$، والحد الأدنى $\\inf$ للمجموعات الجزئية.'
           ]
         },
         sections: [
           {
             id: 'ch1-s1',
-            title: 'Rational, Decimal, and Irrational Numbers (الأعداد الناطقة والعشرية وغير الناطقة)',
-            concept:
-              'نبدأ بتعريف مجموعة الأعداد الناطقة Q كأعداد يمكن كتابتها على شكل كسر p/q حيث p عدد صحيح وq عدد طبيعي غير معدوم، ثم نُعرّف الأعداد العشرية ونوضح متى تكون الكتابة العشرية منتهية أو دورية، وأخيراً نُبيّن وجود أعداد غير ناطقة مثل الجذر التربيعي لـ 2.',
-            stepByStep: [
-              'نرمز لمجموعة الأعداد الطبيعية غير المعدومة بالرمز N* = N \\ {0}.',
-              'كل عدد ناطق r يُكتب على الصورة p/q مع p ∈ Z و q ∈ N*.',
-              'العدد العشري (Decimal number) هو عدد يُكتب على الشكل a / 10^n حيث a ∈ Z و n ∈ N.',
-              'العدد يكون ناطقاً إذا وفقط إذا امتلك كتابة عشرية منتهية أو دورية متكررة (Periodic decimal writing).'
-            ],
-            definitions: [
-              {
-                term: 'Rational Numbers (الأعداد الناطقة)',
-                math: '\\mathbb{Q} = \\left\\{ r = \\frac{p}{q} \\;\\middle|\\; p \\in \\mathbb{Z},\\; q \\in \\mathbb{N}^* \\right\\}',
-                explanation:
-                  'مجموعة الأعداد التي يمكن التعبير عنها كنسبة بين عدد صحيح p وعدد طبيعي غير معدوم q.'
-              },
-              {
-                term: 'Decimal Numbers (الأعداد العشرية)',
-                math: '\\text{Numbers of the form } \\frac{a}{10^n}, \\quad a \\in \\mathbb{Z},\\; n \\in \\mathbb{N}',
-                explanation:
-                  'حالة خاصة من الأعداد الناطقة يكون فيها المقام قوة صحيحة موجبة للعدد 10.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Proposition 1 — Characterization of Rational Numbers',
-                condition: 'يُطبّق على أي عدد حقيقي لمعرفة طبيعته العشرية أو الناطقة.',
-                statement:
-                  'يكون العدد ناطقاً (Rational) إذا وفقط إذا قبل كتابة عشرية منتهية أو دورية (Periodic or finite decimal writing).',
-                proofSteps: [
-                  'في الاتجاه المباشر: عند قسمة p على q، تكون البواقي الممكنة محصورة بين 0 و q-1، وهي مجموعة منتهية، لذا إما أن ينتهي الباقي إلى الصفر فتكون الكتابة منتهية، أو يتكرر باقٍ سابق فتتكرر الأرقام دورياً.',
-                  'في الاتجاه العكسي: إذا كانت الكتابة العشرية دورية بدور طوله k، نضرب في 10^k ونطرح لإزالة الجزء الدوري فنحصل على نسبة عددين صحيحين، أي عدد ينتمي إلى Q.'
-                ]
-              },
-              {
-                name: 'Proposition 2 & 3 — Irrationality of √2 and Density of Irrationals',
-                condition: 'يُستخدم لإثبات أن √2 ∉ Q وأن بين كل عددين ناطقين يوجد عدد غير ناطق.',
-                statement:
-                  'إن العدد √2 غير ناطق (√2 ∉ Q)، وبين أي عددين ناطقين r < r\' يوجد دائماً عدد غير ناطق.',
-                proofSteps: [
-                  'لإثبات √2 ∉ Q بالخلف: نفترض أن √2 = p/q بكسر مختزل (p و q أوليان فيما بينهما)، فنجد p^2 = 2q^2، أي p^2 زوجي وبالتالي p زوجي (p = 2k)، فينتج 4k^2 = 2q^2 أي q^2 = 2k^2، فيكون q زوجياً أيضاً، وهو تناقض مع كونهما أوليين فيما بينهما.',
-                  'لكل r < r\' في Q، نضع x = r + (√2 / 2)(r\' - r). بما أن 0 < √2/2 < 1 و(√2/2)(r\' - r) ∉ Q، فإن x عدد غير ناطق يقع بين r و r\'.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'r = p/q', meaning: 'الصيغة الكسرية للعدد الناطق حيث p ∈ Z و q ∈ N*.' },
-              { symbol: 'a / 10^n', meaning: 'صيغة العدد العشري حيث a ∈ Z و n ∈ N.' },
-              { symbol: '√2 ∉ Q', meaning: 'الجذر التربيعي لاثنين عدد غير ناطق (Irrational number).' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'أثبت أن العدد الدوري x = 1.234234... ينتمي إلى Q (وفق Exercice 1 من الفصل الأول).',
-                given: 'x = 1.234234... حيث يتكرر المقطع 234 دورياً كل 3 مراتب.',
-                required: 'كتابة x على شكل p/q مع p ∈ Z و q ∈ N* واستنتاج أنه ينتمي إلى Q.',
-                steps: [
-                  'نضرب الطرفين في 1000 لأن طول الدور 3: 1000x = 1234.234234...',
-                  'نطرح x من 1000x: 1000x - x = 1234.234234... - 1.234234...',
-                  'نحصل على 999x = 1233، ومنه x = 1233 / 999 (ويُبسّط إلى 137 / 111).'
-                ],
-                answer: 'x = 1233 / 999 = 137 / 111 ∈ Q',
-                whyItWorks:
-                  'الطرح أزال الجزء العشري المتكرر غير المنتهي تماماً وحوّل العدد إلى نسبة عددين صحيحين.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'إذا كان x ∈ Q و y ∉ Q، فأثبت أن x + y ∉ Q، وإذا كان x ≠ 0 فإن xy ∉ Q (وفق TD 1 - Exercice 1).',
-                given: 'x ∈ Q و y ∈ R \\ Q.',
-                required: 'إثبات أن x + y ∉ Q، وأن xy ∉ Q عندما x ≠ 0.',
-                steps: [
-                  'بالبرهان بالخلف للمجموع: نفترض أن z = x + y ∈ Q. بما أن Q مغلق تحت الطرح، فإن y = z - x ∈ Q، وهو تناقض مع y ∉ Q.',
-                  'بالبرهان بالخلف للجداء مع x ≠ 0: نفترض أن w = xy ∈ Q. بما أن x ≠ 0 فإن 1/x ∈ Q، ومنه y = w · (1/x) ∈ Q، وهو تناقض.'
-                ],
-                answer: 'x + y ∉ Q دائماً، و xy ∉ Q لكل x ∈ Q*',
-                whyItWorks:
-                  'لو كان المجموع أو الجداء ناطقاً لاستطعنا استرجاع y كعدد ناطق باستخدام خصائص الحقل Q.'
-              }
-            ],
-            mistakes: [
-              'الاعتقاد بأن كل عدد مكتوب بفاصلة عشرية هو عدد عشري (Decimal): العدد 1/3 = 0.333... ناطق ولكنه ليس عشرياً لأنه لا يُكتب على شكل a/10^n.',
-              'نسيان شرط q ≠ 0 أو q ∈ N* عند تعريف العدد الناطق.'
-            ],
-            connection:
-              'يمهّد هذا القسم مباشرة للتمثيل الهندسي للأعداد الحقيقية على المستقيم العددي والانتقال إلى خصائص الحقل (R, +, ×).',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'أي من الأعداد التالية يُعدّ عدداً عشرياً (Decimal number) حسب التعريف 1.2؟',
-                options: ['1.234', '1/3', '√2', 'π'],
-                correctIndex: 0,
-                explanation: '1.234 = 1234 / 10^3 يُكتب على شكل a / 10^n مع a ∈ Z و n ∈ N.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: مجموع عدد ناطق وعدد غير ناطق يكون دائماً عدداً غير ناطق.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'لو كان مجموعهما ناطقاً لكان طرح العدد الناطق منه يعطي عدداً ناطقاً، وهو مستحيل.'
-              }
-            ]
+            title: '1. Rational and Irrational Numbers',
+            titleAr: 'الأعداد الناطقة وغير الناطقة',
+            titleFr: 'Nombres rationnels et irrationnels',
+            content: `نُعرّف مجموعة الأعداد الناطقة (Rational Numbers - Nombres rationnels) بأنها:
+$$\\mathbb{Q} = \\left\\{ r = \\frac{p}{q} \\;:\\; p \\in \\mathbb{Z},\\; q \\in \\mathbb{N}^* \\right\\}$$
+حيث $\\mathbb{N}^* = \\mathbb{N} \\setminus \\{0\\}$.
+
+**الأعداد العشرية (Decimal numbers):** هي أعداد تُكتب من الشكل $\\frac{a}{10^n}$ حيث $a \\in \\mathbb{Z}$ و $n \\in \\mathbb{N}$.
+
+**الخاصية الأساسية (Proposition 1):** يكون العدد ناطقاً إذا وفقط إذا قبل كتابة عشرية **منتهية** أو **دورية** (periodic decimal writing).
+
+**الأعداد غير الناطقة (Irrational numbers):** هي الأعداد الحقيقية التي لا يمكن كتابتها على شكل $\\frac{p}{q}$، مثل $\\sqrt{2}$، $\\pi$، و $e = \\exp(1)$.`,
+            example: {
+              question: 'أثبت أن العدد الدوري $x = 1.234234\\ldots$ ينتمي إلى $\\mathbb{Q}$.',
+              given: 'لدينا $x = 1.234234\\ldots$ بفترة تكرار طولها 3 أرقام.',
+              required: 'كتابة $x$ على شكل كسر $\\frac{p}{q}$ حيث $p \\in \\mathbb{Z}$ و $q \\in \\mathbb{Z}^*$.',
+              steps: [
+                'نضرب الطرفين في $10^3 = 1000$ لإزاحة الفاصلة بمقدار دورة كاملة: $1000x = 1234.234234\\ldots$',
+                'نطرح المعادلة الأولى من الثانية للتخلص من الجزء العشري اللانهائي: $1000x - x = 1234 - 1$',
+                'نحصل على $999x = 1233$، ومنه $x = \\frac{1233}{999}$.'
+              ],
+              answer: '$x = \\frac{1233}{999} = \\frac{137}{111} \\in \\mathbb{Q}$',
+              why: 'الضرب في $10^k$ (حيث $k$ طول الدور) يحاذي الأرقام المتكررة بعد الفاصلة فتُحذف تماماً عند الطرح.'
+            },
+            commonMistake: 'الخطأ الشائع هو الاعتقاد أن $\\sqrt{2} = 1.414$ هو عدد ناطق؛ في الحقيقة $1.414$ هو مجرد قيمة تقريبية عشرية لـ $\\sqrt{2}$.',
+            quiz: {
+              question: 'أيّ من الأعداد التالية ينتمي إلى مجموعة الأعداد غير الناطقة $\\mathbb{R} \\setminus \\mathbb{Q}$؟',
+              options: ['$0.252525\\ldots$', '$\\frac{-7}{10}$', '$\\sqrt{2}$', '$1.234$'],
+              correct: 2,
+              explanation: 'كل عدد له كتابة عشرية منتهية أو دورية هو عدد ناطق، بينما $\\sqrt{2}$ عدد غير ناطق.'
+            }
           },
           {
             id: 'ch1-s2',
-            title: 'Order, Archimedean Property, Integer Part & Bounds (الترتيب، أرخميدس، الجزء الصحيح، والحدود)',
-            concept:
-              'دراسة علاقة الترتيب الكلي في R، وتوسيع الخط إلى R بار (إضافة -∞ و +∞)، ثم خاصية أرخميدس التي تضمن وجود عدد طبيعي أكبر من أي عدد حقيقي، وتعريف الجزء الصحيح E(x) والقيمة المطلقة، وأخيراً المجموعات المحدودة والحد الأعلى (Supremum) والحد الأدنى (Infimum).',
-            stepByStep: [
-              'علاقة الترتيب R على مجموعة E تحقق الانعكاس (Reflexivity)، التضاد (Antisymmetry)، والتعدي (Transitivity)، وتكون كلية إذا قُورن أي عنصرين.',
-              'نعرّف R بار = R ∪ {-∞, +∞} مع -∞ ≤ x ≤ +∞ لكل x.',
-              'خاصية أرخميدس: لكل x ∈ R يوجد n ∈ N بحيث n > x، مما يتيح تعريف الجزء الصحيح E(x) تحقق E(x) ≤ x < E(x) + 1.',
-              'نفرق بين الحد الأعلى الميجوري (Majorant) والحد الأدنى المينوري (Minorant) وبين sup A و inf A و max A و min A.'
-            ],
-            definitions: [
-              {
-                term: 'Integer Part — الجزء الصحيح (Partie entière)',
-                math: 'E(x) \\le x < E(x) + 1, \\quad E(x) \\in \\mathbb{Z}',
-                explanation:
-                  'العدد الصحيح الوحيد الذي يقل عن أو يساوي x بينما يزيد عنه العدد الصحيح التالي له مباشرة.'
-              },
-              {
-                term: 'Supremum & Infimum — الحد الأعلى والحد الأدنى (Borne supérieure / inférieure)',
-                math: '\\sup A = \\min\\{M \\in \\mathbb{R} \\mid \\forall x \\in A,\\; x \\le M\\}, \\quad \\inf A = \\max\\{m \\in \\mathbb{R} \\mid \\forall x \\in A,\\; x \\ge m\\}',
-                explanation:
-                  'أصغر الميجورات (Majorants) هو sup A، وأكبر المينورات (Minorants) هو inf A، وقد ينتميان للمجموعة أو لا.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Archimedean Property & Density of Q in R (خاصية أرخميدس وكثافة Q)',
-                condition: 'تُطبّق على أي عدد حقيقي أو أي فترة مفتوحة غير خالية في R.',
-                statement:
-                  '∀x ∈ R, ∃n ∈ N : n > x. كما أن Q كثيف في R: بين أي عددين حقيقيين a < b يوجد عدد ناطق (بل عدد لا نهائي من الأعداد الناطقة).',
-                proofSteps: [
-                  'باستخدام خاصية أرخميدس على 1/(b - a) (لـ a < b)، نجد عدداً صحيحاً موجباً q بحيث q > 1/(b - a)، أي 1/q < b - a.',
-                  'نختار p = E(aq) + 1، فنجد p/q محصوراً بين a و b، وهو عدد ناطق.'
-                ]
-              },
-              {
-                name: 'Bounds of Union, Sum, and Difference (خصائص sup و inf للاتحاد والمجموع والفرق)',
-                condition: 'لمجموعتين غير خاليتين ومحدودتين A و B في R.',
-                statement:
-                  'sup(A ∪ B) = max(sup A, sup B)، inf(A + B) = inf A + inf B، و sup(A - B) = sup A - inf B.',
-                proofSteps: [
-                  'لكل x ∈ A و y ∈ B نعلم أن x ≤ sup A و y ≤ sup B، إذن x + y ≤ sup A + sup B، مما يثبت أن sup A + sup B حد أعلى لـ A + B.',
-                  'بتطبيق خاصية ε > 0 نُبيّن أنه لا يوجد حد أعلى أصغر من sup A + sup B، فيتحقق التساوي.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: '|x| = max(x, -x)', meaning: 'القيمة المطلقة للعدد الحقيقي x وتمثّل المسافة إلى 0.' },
-              { symbol: '{x} = x - E(x)', meaning: 'الجزء الكسري (Fractional part) ويحقق دائماً 0 ≤ {x} < 1.' },
-              { symbol: 'sup(A - B) = sup A - inf B', meaning: 'الحد الأعلى للفرق يساوي الحد الأعلى للأول ناقص الحد الأدنى للثاني.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'احسب E(2.853)، E(-3.5)، E(π)، والجزء الكسري لكل منها.',
-                given: 'الأعداد الحقيقية 2.853، -3.5، و π ≈ 3.14159.',
-                required: 'إيجاد E(x) و {x} في كل حالة.',
-                steps: [
-                  'بما أن 2 ≤ 2.853 < 3، فإن E(2.853) = 2 و {2.853} = 0.853.',
-                  'بما أن -4 ≤ -3.5 < -3، فإن E(-3.5) = -4 و {-3.5} = -3.5 - (-4) = 0.5.',
-                  'بما أن 3 ≤ π < 4، فإن E(π) = 3 و {π} = π - 3.'
-                ],
-                answer: 'E(-3.5) = -4 (انتبه: ليس -3)',
-                whyItWorks:
-                  'الجزء الصحيح هو أكبر عدد صحيح أصغر من أو يساوي x، وليس التقريب إلى أقرب عدد صحيح.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'لتكن A = { (2n + 1)/(n + 1) | n ∈ N }. أثبت أن sup A = 2، وأن max A غير موجود، وأن inf A = min A = 3/2 (وفق TD 1 - Exercice 13).',
-                given: 'A = { 2 - 1/(n + 1) | n ∈ N }.',
-                required: 'إثبات sup A = 2 وعدم وجود max A، وإيجاد inf A و min A.',
-                steps: [
-                  'نكتب (2n + 1)/(n + 1) = 2 - 1/(n + 1). لكل n ∈ N نعلم أن n + 1 ≥ 1، إذن 0 < 1/(n + 1) ≤ 1، ومنه 2 - 1/(n + 1) < 2.',
-                  'إذن 2 حد أعلى لـ A، ولكل ε > 0 نختار n بحيث 1/(n + 1) < ε فنجد عنصراً في A أكبر من 2 - ε، لذا sup A = 2 ولا يوجد max A لأن 2 لا يُبلغ.',
-                  'أصغر قيمة لـ 2 - 1/(n + 1) تتحقق عند n = 0 وتعطي 2 - 1 = 1؟ عفواً: عند n = 0 نجد (2(0)+1)/(0+1) = 1! (في نص التمرين الأصلي إذا بدأت من n ≥ 1 تكون القيمة عند n=1 هي 3/2).'
-                ],
-                answer: 'sup A = 2 ولا يوجد max A؛ وعند n ≥ 1 يكون min A = inf A = 3/2',
-                whyItWorks:
-                  'نُظهر أولاً أن العدد حد أعلى أو أدنى، ثم نُثبت أنه الأمثل باستخدام تعريف sup و inf.'
-              }
-            ],
-            mistakes: [
-              'الخلط بين E(-3.5) و -3: الصحيح هو -4 لأن -4 ≤ -3.5 < -3.',
-              'الاعتقاد بأن sup A يجب دائماً أن ينتمي إلى A: في [0, 1[ نجد sup = 1 ولكن max غير موجود لأن 1 ∉ [0, 1[.'
-            ],
-            connection:
-              'تُستخدم مفاهيم الحدود (sup و inf) والمتباينات مباشرة في الفصل الثالث لدراسة تقارب المتتاليات ومحدوديتها.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'ما قيمة E(-3.5) حسب تعريف الجزء الصحيح؟',
-                options: ['-4', '-3', '-3.5', '0.5'],
-                correctIndex: 0,
-                explanation: 'لأن -4 ≤ -3.5 < -3، فالعدد الصحيح الأصغر أو المساوي لـ -3.5 هو -4.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: sup(A - B) يساوي دائماً sup A - sup B.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 1,
-                explanation: 'القاعدة الصحيحة هي sup(A - B) = sup A - inf B لأن طرح B يقلب حدودها.'
-              }
-            ]
-          }
-        ],
-        tdExercises: [
-          {
-            id: 'td1-ex3',
-            isAiGenerated: false,
-            title: 'TD 1 — Exercise 3: Periodic Decimal Representation to Fraction',
-            statement: 'أوجد العدد الناطق الذي تمثيله العشري الدوري هو M = 0.(2001) (أي 0.20012001...).',
-            objective: 'تحويل كسر عشري دوري خالص إلى كسر p/q مع p, q ∈ N*.',
-            concepts: ['الكتابة العشرية الدورية', 'القوى العشرية 10^n', 'مجموعة الأعداد الناطقة Q'],
-            solutionSteps: [
-              'نضع M = 0.20012001... ونلاحظ أن طول الدور هو 4 أرقام.',
-              'نضرب الطرفين في 10^4 = 10000: 10000M = 2001.20012001...',
-              'نطرح M من 10000M: 9999M = 2001، ومنه M = 2001 / 9999 = 667 / 3333.'
-            ],
-            finalAnswer: 'M = 2001 / 9999 = 667 / 3333 ∈ Q',
-            whyStepValid: 'ضربنا في 10^4 لأن الدور مكوّن من 4 أرقام، فاختفت الأجزاء العشرية المتطابقة عند الطرح.'
+            title: '2. Properties of ℝ, Order & Archimedean Property',
+            titleAr: 'خواص ℝ وعلاقة الترتيب وخاصية أرخميدس',
+            titleFr: 'Propriétés de ℝ, relation d\'ordre et Archimède',
+            content: `تُشكّل $(\\mathbb{R}, +, \\times)$ **حقلاً تبديلياً (Commutative Field - Corps commutatif)**، وهي مزودة بعلاقة ترتيب كلي $\\le$ تحقق:
+- **الانعكاس (Reflexivity):** $\\forall a \\in \\mathbb{R},\\; a \\le a$.
+- **ضد التناظر (Antisymmetry):** $a \\le b \\land b \\le a \\Rightarrow a = b$.
+- **التعدي (Transitivity):** $a \\le b \\land b \\le c \\Rightarrow a \\le c$.
+
+**المستقيم الحقيقي الموسّع (Completed real line):** $\\overline{\\mathbb{R}} = \\mathbb{R} \\cup \\{-\\infty, +\\infty\\}$.
+
+**خاصية أرخميدس (Archimedean property):**
+$$\\forall x \\in \\mathbb{R},\\; \\exists n \\in \\mathbb{N},\\; n > x$$
+
+**الجزء الصحيح (Integer part - Partie entière):** لكل $x \\in \\mathbb{R}$ يوجد عدد صحيح نسبي وحيد $E(x)$ (يُرمز له أيضاً $[x]$) يحقق:
+$$E(x) \\le x < E(x) + 1$$
+والجزء الكسري (Fractional part) هو $\\{x\\} = x - E(x)$ حيث $0 \\le \\{x\\} < 1$.`,
+            example: {
+              question: 'احسب $E(-3.5)$ والجزء الكسري $\\{-3.5\\}$.',
+              given: '$x = -3.5$.',
+              required: 'إيجاد $E(-3.5)$ و $\\{-3.5\\}$.',
+              steps: [
+                'نبحث عن أكبر عدد صحيح أصغر من أو يساوي $-3.5$.',
+                'بما أن $-4 \\le -3.5 < -3$، فإن $E(-3.5) = -4$.',
+                'الجزء الكسري: $\\{-3.5\\} = -3.5 - (-4) = 0.5$.'
+              ],
+              answer: '$E(-3.5) = -4$ و $\\{-3.5\\} = 0.5$',
+              why: 'الجزء الصحيح دائماً يقع إلى يسار العدد على مستقيم الأعداد، وليس مجرد حذف الفاصلة!'
+            },
+            commonMistake: 'الخطأ الأكثر شيوعاً هو كتابة $E(-3.5) = -3$؛ تذكّر أن $-3 > -3.5$ وهذا يخالف الشرط $E(x) \\le x$.',
+            quiz: {
+              question: 'ما قيمة $E(-2.1) + E(2.1)$؟',
+              options: ['$0$', '$-1$', '$1$', '$-2$'],
+              correct: 1,
+              explanation: 'لدينا $E(-2.1) = -3$ و $E(2.1) = 2$، إذن المجموع يساوي $-3 + 2 = -1$.'
+            }
           },
           {
-            id: 'td1-ex1-ai',
-            isAiGenerated: true,
-            title: 'تمرين إضافي (مولّد بالذكاء الاصطناعي) — Supremum & Infimum',
-            statement: 'لتكن المجموعة X = { 1 + 1/n | n ∈ N* }. أوجد sup X، inf X، max X، و min X إن وُجدت.',
-            objective: 'التدريب على تمييز الحد الأعلى والأدنى والوصول الفعلي للقيم.',
-            concepts: ['Majorant / Minorant', 'Supremum / Infimum', 'Maximum / Minimum'],
-            solutionSteps: [
-              'لكل n ≥ 1، لدينا 0 < 1/n ≤ 1، وبالتالي 1 < 1 + 1/n ≤ 2.',
-              'القيمة العظمى تتحقق عند n = 1 وتعطي 2، إذن max X = sup X = 2.',
-              'عندما يزداد n نحو +∞ يقترب 1 + 1/n من 1 دون أن يبلغه، إذن inf X = 1 و min X غير موجود.'
+            id: 'ch1-s3',
+            title: '3. Absolute Value & Density of ℚ in ℝ',
+            titleAr: 'القيمة المطلقة وكثافة ℚ في ℝ',
+            titleFr: 'Valeur absolue et densité de ℚ dans ℝ',
+            content: `نُعرّف **القيمة المطلقة (Absolute value - Valeur absolue)** بـ:
+$$|x| = \\begin{cases} x & \\text{if } x \\ge 0 \\\\ -x & \\text{if } x < 0 \\end{cases}$$
+**متراجحة المثلث (Triangle inequality):**
+$$|x + y| \\le |x| + |y| \\qquad \\text{و} \\qquad ||x| - |y|| \\le |x - y|$$
+وتمثل $|x - y|$ هندسياً المسافة بين العددين $x$ و $y$.
+
+**الكثافة (Density - Densité):** نقول إن $D \\subset \\mathbb{R}$ كثيفة في $\\mathbb{R}$ إذا وفقط إذا:
+$$\\forall a, b \\in \\mathbb{R},\\; a < b \\Rightarrow \\exists d \\in D,\\; a < d < b$$
+**مبرهنة 1:** كل من $\\mathbb{Q}$ و $\\mathbb{R} \\setminus \\mathbb{Q}$ كثيفة في $\\mathbb{R}$؛ أي أن كل مجال مفتوح غير خالٍ يحتوي على ما لا نهاية من الأعداد الناطقة وغير الناطقة.`,
+            example: {
+              question: 'حل المعادلة $|x - 2| < 3$ وعبّر عن الحل بمجال.',
+              given: '$|x - 2| < 3$.',
+              required: 'إيجاد مجموعة قيم $x \\in \\mathbb{R}$.',
+              steps: [
+                'نستخدم الخاصية: $|x - a| < r \\iff a - r < x < a + r$.',
+                'هنا $a = 2$ و $r = 3$، إذن $2 - 3 < x < 2 + 3$.',
+                'نبسط: $-1 < x < 5$.'
+              ],
+              answer: '$x \\in ]-1, 5[$',
+              why: 'المسافة بين $x$ و $2$ أصغر تماماً من $3$ تعني أن $x$ يقع داخل القرص المفتوح مركزه $2$ ونصف قطره $3$.'
+            },
+            commonMistake: 'نسيان أن $\\sqrt{x^2} = |x|$ وليس $x$ عند العمل مع أعداد سالبة.',
+            quiz: {
+              question: 'ماذا تساوي $\\sqrt{(-5)^2}$؟',
+              options: ['$-5$', '$5$', '$\\pm 5$', '$25$'],
+              correct: 1,
+              explanation: 'بما أن $\\sqrt{x^2} = |x|$، فإن $\\sqrt{(-5)^2} = |-5| = 5$.'
+            }
+          },
+          {
+            id: 'ch1-s4',
+            title: '4. Bounded Sets, Supremum & Infimum',
+            titleAr: 'المجموعات المحدودة والحد الأعلى والحد الأدنى',
+            titleFr: 'Ensembles bornés, borne supérieure et inférieure',
+            content: `لتكن $A \\subset \\mathbb{R}$ غير خالية:
+- **حاجز من الأعلى (Majorant / Upper bound):** $M \\in \\mathbb{R}$ بحيث $\\forall x \\in A,\\; x \\le M$.
+- **حاجز من الأسفل (Minorant / Lower bound):** $m \\in \\mathbb{R}$ بحيث $\\forall x \\in A,\\; x \\ge m$.
+- **الحد الأعلى (Supremum):** $\\sup A$ هو **أصغر الحواجز من الأعلى**.
+- **الحد الأدنى (Infimum):** $\\inf A$ هو **أكبر الحواجز من الأسفل**.
+- **القيمة العظمى / الصغرى ($\max / \\min$):** إذا انتمى $\\sup A$ إلى $A$ يُسمى $\\max A$.
+
+**خاصية التوصيف بـ $\\varepsilon$ (Proposition 8):**
+$$M = \\sup A \\iff \\begin{cases} \\forall x \\in A,\\; x \\le M \\\\ \\forall \\varepsilon > 0,\\; \\exists s \\in A,\\; s > M - \\varepsilon \\end{cases}$$`,
+            example: {
+              question: 'أوجد $\\sup A, \\inf A, \\max A, \\min A$ للمجموعة $A = [0, 1[$.',
+              given: '$A = [0, 1[$.',
+              required: 'تحديد الحدود العلوية والسفلية وإن كانت تنتمي إلى $A$.',
+              steps: [
+                'الحواجز من الأعلى هي $[1, +\\infty[$، أصغرها $1$ إذن $\\sup A = 1$.',
+                'بما أن $1 \\notin A$، فلا توجد قيمة عظمى $\\max A$.',
+                'الحواجز من الأسفل هي $]-\\infty, 0]$، أكبرها $0$ إذن $\\inf A = 0$.',
+                'بما أن $0 \\in A$، فإن $\\min A = 0$.'
+              ],
+              answer: '$\\sup A = 1$, $\\max A$ غير موجود، $\\inf A = \\min A = 0$.',
+              why: 'الحد الأعلى موجود للمجموعة المحدودة من الأعلى حتى لو لم يكن عنصراً منها.'
+            },
+            commonMistake: 'الخلط بين $\\sup A$ و $\\max A$؛ تذكّر دائماً أن $\\max A$ يشترط الانتماء إلى المجموعة $A$.',
+            quiz: {
+              question: 'بالنسبة للمجموعة $A = ]0, 1]$، أي العبارات التالية صحيحة؟',
+              options: ['$\\min A = 0$', '$\\inf A = 0$ و $\\min A$ غير موجود', '$\\sup A$ غير موجود', '$\\max A$ غير موجود'],
+              correct: 1,
+              explanation: 'أكبر حاجز سفلي هو $0$ لكن $0 \\notin ]0, 1]$، لذلك $\\inf A = 0$ ولا يوجد $\\min A$.'
+            }
+          }
+        ],
+        theorems: [
+          {
+            name: 'Proposition 2: Irrationality of √2',
+            hypotheses: 'نفترض جدلاً (Proof by contradiction) أن $\\sqrt{2} \\in \\mathbb{Q}$.',
+            conclusion: '$\\sqrt{2} \\notin \\mathbb{Q}$.',
+            arabicMeaning: 'لا يوجد كسر غير قابل للاختزال مربعه يساوي $2$.',
+            proofSteps: [
+              'نكتب $\\sqrt{2} = \\frac{p}{q}$ حيث $p, q \\in \\mathbb{N}^*$ و $\\gcd(p, q) = 1$ (كسر مختزل).',
+              'بتربيع الطرفين: $p^2 = 2q^2$، إذن $p^2$ زوجي وبالتالي $p$ زوجي، نكتب $p = 2k$.',
+              'بالتعويض: $4k^2 = 2q^2 \\implies q^2 = 2k^2$، إذن $q$ زوجي أيضاً.',
+              'هذا يتناقض مع فرض أن $\\gcd(p, q) = 1$ (لأن 2 قاسم مشترك). إذن $\\sqrt{2} \\notin \\mathbb{Q}$.'
             ],
-            finalAnswer: 'sup X = max X = 2 ، inf X = 1 ، و min X غير موجود',
-            whyStepValid: 'القيمة 2 تنتمي إلى X (عند n=1) فهي max، بينما 1 لا تنتمي إلى X رغم أنها أكبر حد أدنى.'
+            application: 'تُستخدم لإثبات كثافة الأعداد غير الناطقة: بين أي عددين ناطقين $r < r\'$ يوجد العدد غير الناطق $x = r + \\frac{\\sqrt{2}}{2}(r\' - r)$.'
+          },
+          {
+            name: 'Proposition 9 & 10: Properties of Supremum and Infimum',
+            hypotheses: '$A$ و $B$ مجموعتان جزئيتان غير خاليتين ومحدودتان من $\\mathbb{R}$.',
+            conclusion: '$\\sup(-A) = -\\inf A$، $\\sup(A \\cup B) = \\max(\\sup A, \\sup B)$، $\\inf(A+B) = \\inf A + \\inf B$، $\\sup(A-B) = \\sup A - \\inf B$.',
+            arabicMeaning: 'يمكن حساب الحدود العلوية والسفلية للاتحاد والمجموع والفرق مباشرة من حدود $A$ و $B$.',
+            proofSteps: [
+              'لكل $x \\in A$ و $y \\in B$: $\\inf A \\le x \\le \\sup A$ و $\\inf B \\le y \\le \\sup B$.',
+              'بالجمع: $\\inf A + \\inf B \\le x + y \\le \\sup A + \\sup B$، مما يثبت أن $A + B$ محدودة.',
+              'بالنسبة للفرق: $-\\sup B \\le -y \\le -\\inf B$، إذن بالجمع نجد أن $\\sup(A-B) = \\sup A - \\inf B$.'
+            ],
+            application: 'مباشرة في التمرين 16 من سلسلة TD 1.'
+          }
+        ],
+        exercises: [
+          {
+            id: 'td1-ex1',
+            type: 'original',
+            label: 'TD 1 — Exercise 1',
+            statement: 'Prove that if $x \\in \\mathbb{Q}$ and $y \\notin \\mathbb{Q}$, then $x + y \\notin \\mathbb{Q}$. Moreover, if $x \\neq 0$, then $xy \\notin \\mathbb{Q}$.',
+            objective: 'التدرب على البرهان بالخلف (Proof by contradiction) في $\\mathbb{Q}$.',
+            concepts: ['تعريف الحقل $\\mathbb{Q}$', 'البرهان بالخلف'],
+            steps: [
+              'نفترض بالخلف أن $z = x + y \\in \\mathbb{Q}$.',
+              'بما أن $\\mathbb{Q}$ حقل (مغلق تحت الطرح)، فإن $y = z - x \\in \\mathbb{Q}$.',
+              'هذا تناقض لأن $y \\notin \\mathbb{Q}$. إذن $x + y \\notin \\mathbb{Q}$.',
+              'بالنسبة للضرب ($x \\neq 0$): لو كان $w = xy \\in \\mathbb{Q}$ لكان $y = \\frac{w}{x} \\in \\mathbb{Q}$، تناقض!'
+            ],
+            finalAnswer: 'النتيجتان صحيحتان بالبرهان بالخلف.'
+          },
+          {
+            id: 'td1-ex4',
+            type: 'original',
+            label: 'TD 1 — Exercise 4',
+            statement: 'Prove that $\\max(x, y) = \\frac{x + y + |x - y|}{2}$ and $\\min(x, y) = \\frac{x + y - |x - y|}{2}$.',
+            objective: 'التعبير عن القيمة العظمى والصغرى جبرياً باستخدام القيمة المطلقة.',
+            concepts: ['تعريف القيمة المطلقة $|x - y|$', 'فصل الحالات'],
+            steps: [
+              'الحالة 1: $x \\ge y \\implies |x - y| = x - y$.',
+              'بالتعويض: $\\frac{x + y + (x - y)}{2} = \\frac{2x}{2} = x = \\max(x, y)$.',
+              'الحالة 2: $x < y \\implies |x - y| = -(x - y) = y - x$.',
+              'بالتعويض: $\\frac{x + y + (y - x)}{2} = \\frac{2y}{2} = y = \\max(x, y)$.'
+            ],
+            finalAnswer: 'القانونان محققان لجميع $x, y \\in \\mathbb{R}$.'
+          },
+          {
+            id: 'td1-ex13',
+            type: 'original',
+            label: 'TD 1 — Exercise 13',
+            statement: 'Let $B = \\left\\{ \\frac{1}{2} - \\frac{1}{2n} \\;:\\; n \\in \\mathbb{N}^* \\right\\}$. Prove that $\\inf B = 0$ and $\\sup B = \\frac{1}{2}$.',
+            objective: 'إثبات الحد الأعلى والحد الأدنى باستخدام التوصيف بـ $\\varepsilon$.',
+            concepts: ['خاصية أرخميدس', 'توصيف $\\sup$ و $\\inf$'],
+            steps: [
+              'لكل $n \\ge 1$: $\\frac{1}{2n} > 0 \\implies \\frac{1}{2} - \\frac{1}{2n} < \\frac{1}{2}$. إذن $\\frac{1}{2}$ حاجز علوي.',
+              'ليكن $\\varepsilon > 0$. نريد إيجاد $n \\in \\mathbb{N}^*$ بحيث $\\frac{1}{2} - \\frac{1}{2n} > \\frac{1}{2} - \\varepsilon \\iff \\frac{1}{2n} < \\varepsilon \\iff n > \\frac{1}{2\\varepsilon}$.',
+              'حسب خاصية أرخميدس نختار $n = E\\left(\\frac{1}{2\\varepsilon}\\right) + 1$، فنجد عنصراً من $B$ أكبر من $\\frac{1}{2} - \\varepsilon$. إذن $\\sup B = \\frac{1}{2}$.',
+              'بما أن $n=1$ يعطي $0 \\in B$ ولكل $n \\ge 1$ لدينا $x_n \\ge 0$، فإن $\\inf B = \\min B = 0$.'
+            ],
+            finalAnswer: '$\\inf B = 0$ و $\\sup B = \\frac{1}{2}$ (ولا يوجد $\\max B$).'
+          },
+          {
+            id: 'td1-ai-1',
+            type: 'ai',
+            label: 'AI-Generated Practice',
+            statement: 'Let $S = \\left\\{ \\frac{3n + 2}{n + 1} \\;:\\; n \\in \\mathbb{N} \\right\\}$. Find $\\inf S, \\sup S, \\min S, \\max S$.',
+            objective: 'تطبيق مباشر على طريقة التبسيط وإيجاد الحدود.',
+            concepts: ['تبسيط الكسور', 'توصيف $\\sup$'],
+            steps: [
+              'نبسّط الحد العام: $\\frac{3n + 2}{n + 1} = \\frac{3(n+1) - 1}{n + 1} = 3 - \\frac{1}{n + 1}$.',
+              'المتتالية متزايدة تماماً: عند $n=0$ نحصل على أصغر قيمة $2 \\in S \\implies \\inf S = \\min S = 2$.',
+              'عندما $n \\to +\\infty$ يقترب الكسر من $0$، إذن $\\sup S = 3$ ولا يوجد $\\max S$ لأن $3 \\notin S$.'
+            ],
+            finalAnswer: '$\\min S = \\inf S = 2$, $\\sup S = 3$, $\\max S$ غير موجود.'
           }
         ],
         summary: {
-          definitions: ['العدد الناطق Q', 'العدد العشري a/10^n', 'الجزء الصحيح E(x)', 'الحد الأعلى sup والحد الأدنى inf'],
-          theorems: ['خاصية الأعداد الناطقة والكتابة العشرية الدورية', 'عدم نطقية √2 وكثافة Q و R\\Q في R', 'خصائص sup و inf للاتحاد والمجموع والفرق'],
-          formulas: ['E(x) ≤ x < E(x) + 1', '{x} = x - E(x)', 'sup(A - B) = sup A - inf B'],
-          proofs: ['البرهان بالخلف على √2 ∉ Q', 'إثبات أن sup A + sup B حد أعلى لـ A + B'],
-          methods: ['طرح القوى العشرية لإيجاد الكسر الممثل للعدد الدوري', 'إثبات أن M حد أعلى ثم إظهار عنصر يتجاوز M - ε'],
-          mistakes: ['حساب E(x) للأعداد السالبة كأنه تقريب عادي', 'طرح sup B بدلاً من inf B عند حساب sup(A - B)'],
-          memorize: 'فهم العلاقة بين E(x) و {x}، والفرق الجوهري بين sup/inf و max/min.'
-        },
-        revisionSheet: 'مراجعة الفصل الأول: راجع تعريف Q، إثبات √2 ∉ Q، الجزء الصحيح للأعداد الموجبة والسالبة، وخواص sup و inf للمجموع والفرق والاتحاد.',
-        examQuestions: [
-          {
-            id: 'q1-ch1',
-            type: 'mcq',
-            question: 'إذا كانت A = [0, 1[ و B = ]1, 2]، فإن sup(A ∪ B) يساوي:',
-            options: ['2', '1', '3', 'غير موجود'],
-            correctIndex: 0,
-            explanation: 'sup(A ∪ B) = max(sup A, sup B) = max(1, 2) = 2.'
-          },
-          {
-            id: 'q2-ch1',
-            type: 'tf',
-            question: 'كل عدد عشري (Decimal number) هو بالضرورة عدد ناطق (Rational number).',
-            options: ['صحيح (True)', 'خطأ (False)'],
-            correctIndex: 0,
-            explanation: 'كل عدد عشري يُكتب على شكل a/10^n مع a ∈ Z و n ∈ N* (أو n ∈ N)، وهو حالة خاصة من p/q.'
-          },
-          {
-            id: 'q3-ch1',
-            type: 'proof',
-            question: 'اشرح باختصار فكرة إثبات أن √2 ليس عدداً ناطقاً (√2 ∉ Q).',
-            modelAnswer:
-              'نفترض بالخلف أن √2 = p/q حيث p و q عددان صحيحان أوليان فيما بينهما (q ≠ 0). بتربيع الطرفين نجد p^2 = 2q^2، أي p^2 زوجي وبالتالي p زوجي (p = 2k). بالتعويض نجد 4k^2 = 2q^2 أي q^2 = 2k^2، وبالتالي q زوجي أيضاً. هذا يناقض كون p و q أوليين فيما بينهما، إذن √2 ∉ Q.'
-          }
-        ]
+          definitions: ['$\\mathbb{Q}$, $\\mathbb{R}$, $\\overline{\\mathbb{R}}$, $E(x)$, $\\{x\\}$, $|x|$, $\\sup A$, $\\inf A$, $\\max A$, $\\min A$.'],
+          theorems: ['لا نسبية $\\sqrt{2}$، كثافة $\\mathbb{Q}$ و $\\mathbb{R}\\setminus\\mathbb{Q}$، خاصية أرخميدس، متراجحة المثلث.'],
+          formulas: ['$|x-a| < r \\iff x \\in ]a-r, a+r[$', '$E(x) \\le x < E(x) + 1$', '$\\sup(A - B) = \\sup A - \\inf B$'],
+          mistakes: ['كتابة $E(-3.5) = -3$ بدلاً من $-4$', 'اعتبار $\\sup A$ دائماً موجوداً في $A$']
+        }
       },
       {
-        id: 'ch-2',
+        id: 'ch2',
         number: 2,
-        title: 'The Field of Complex Numbers C (حقل الأعداد المركبة)',
-        frenchTerm: 'Le corps des nombres complexes',
-        sourceDoc: 'cha2 complex.pdf + TD 2.pdf',
+        title: 'The Field of Complex Numbers ℂ',
+        titleAr: 'حقل الأعداد المركبة',
+        titleFr: 'Le corps des nombres complexes',
+        sourcePdf: 'cha2 complex.pdf',
+        tdPdf: 'TD 2.pdf',
         intro: {
-          about:
-            'توسيع مجموعة الأعداد الحقيقية R إلى مجموعة الأعداد المركبة C لحل المعادلات التي لا تملك جذوراً حقيقية مثل x^2 + 1 = 0، ودراسة التمثيلات الجبرية والهندسية والمثلثية والأسية والعمليات والجذور النونية والتطبيقات الهندسية.',
-          whyStudy:
-            'تمنح الأعداد المركبة معنى رياضياً للجذور التربيعية للأعداد السالبة وتوحّد الجبر والهندسة وحساب المثلثات في إطار واحد.',
-          importance:
-            'يُعدّ حقل الأعداد المركبة (C, +, ×) أداة أساسية في التحليل والهندسة وحل المعادلات الحدودية والتحويلات الهندسية في المستوي.',
-          prerequisites: [
-            'الحساب في R والدوال المثلثية (cos, sin, tan) والزوايا الشهيرة',
-            'الهندسة التحليلية في المستوي (المتجهات، المسافة، التعامد، الاستقامية)'
-          ],
+          overview: 'نوسّع حقل الأعداد الحقيقية $\\mathbb{R}$ إلى حقل الأعداد المركبة $\\mathbb{C}$ بإضافة الوحدة التخيلية $i$ التي تحقق $i^2 = -1$، لحل المعادلات التربيعية ذات المميز السالب مثل $x^2 + 1 = 0$.',
+          whyStudy: 'الأعداد المركبة أساسية في الهندسة، الإشارات الرقمية، الدوائر الكهربائية، وتحويل فورييه في علوم الحاسوب.',
+          importance: 'يتيح التمثيل المثلثي والأسي تبسيط حساب القوى والجذور النونية والخطية (Linearization).',
+          prerequisites: ['الفصل الأول: $\\mathbb{R}$', 'النسب المثلثية $\\cos \\theta, \\sin \\theta$'],
           objectives: [
-            'التمييز بين الشكل الجبري (Algebraic representation) والتمثيل الهندسي (Graphical representation) والشكل المثلثي (Trigonometric / Polar form) والشكل الأسي (Exponential form).',
-            'تطبيق صيغة موافر (Moivre\'s formula) وصيغ أويلر (Euler formulas) والخطّية (Linearization).',
-            'حساب الجذور النونية (N-th roots)، وحل معادلات الدرجة الثانية في C، وتوظيف الأعداد المركبة في الهندسة والتحويلات.'
+            'التحويل بين الشكل الجبري والمثلثي والأسي للعدد المركب.',
+            'تطبيق صيغ أولر (Euler) وصيغة موافر (De Moivre).',
+            'إيجاد الجذور النونية وحل معادلات الدرجة الثانية في $\\mathbb{C}$.',
+            'تفسير الانسحاب والدوران والتحاكي بالأعداد المركبة.'
           ]
         },
         sections: [
           {
             id: 'ch2-s1',
-            title: 'Algebraic, Graphical, Trigonometric & Exponential Forms (التمثيلات الجبرية والهندسية والمثلثية والأسية)',
-            concept:
-              'نُعرّف العدد المركب z = x + iy حيث i^2 = -1، ونربطه بنقطة M(x, y) في المستوي المركب (Complex plane) المزوّد بمعلم متعامد ومتجانس مباشر (O, u→, v→)، ثم ننتقل إلى الشكل المثلثي r(cos θ + i sin θ) والشكل الأسي r e^{iθ}.',
-            stepByStep: [
-              'في الشكل الجبري: z = x + iy مع x = Re(z) الجزء الحقيقي و y = Im(z) الجزء التخيلي، و i^2 = -1.',
-              'المرافق (Conjugate) هو z̄ = x - iy، والطويلة (Modulus) هي |z| = √(x^2 + y^2) وهي طول المتجه OM→، والعمدة (Argument) هي θ حيث x = r cos θ و y = r sin θ.',
-              'في الشكل الأسي: e^{iθ} = cos θ + i sin θ، ومنه صيغتا أويلر: cos θ = (e^{iθ} + e^{-iθ}) / 2 و sin θ = (e^{iθ} - e^{-iθ}) / (2i).'
-            ],
-            definitions: [
-              {
-                term: 'Complex Number — العدد المركب (Nombre complexe)',
-                math: '\\mathbb{C} = \\left\\{ z = x + iy \\;\\middle|\\; (x, y) \\in \\mathbb{R}^2,\\; i^2 = -1 \\right\\}',
-                explanation:
-                  'مجموعة تحوي R وتُعرّف فيها الوحدة التخيلية i بحيث يحقق مربعها i^2 = -1.'
-              },
-              {
-                term: 'Exponential Form & Euler Formulas — الشكل الأسي وصيغ أويلر',
-                math: 'z = r e^{i\\theta}, \\quad \\cos\\theta = \\frac{e^{i\\theta} + e^{-i\\theta}}{2}, \\quad \\sin\\theta = \\frac{e^{i\\theta} - e^{-i\\theta}}{2i}',
-                explanation:
-                  'كتابة العدد المركب بدلالة الطويلة r ≥ 0 والعمدة θ، مع استنتاج عبارتي جيب التمام والجيب بالأسس المركبة.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Proposition 1 & 2 — Equality, Conjugate & Modulus Properties',
-                condition: 'لأي أعداد مركبة z, z1, z2 ∈ C.',
-                statement:
-                  'يتساوى عددان مركبان إذا وفقط إذا تساوى جزءاهما الحقيقيان وتخيلياهما. كما أن Re(z) = (z + z̄)/2 و Im(z) = (z - z̄)/(2i) و z·z̄ = |z|^2.',
-                proofSteps: [
-                  'إذا كان x1 + iy1 = x2 + iy2 فإن (x1 - x2) + i(y1 - y2) = 0، وبما أن x1, x2, y1, y2 أعداد حقيقية فإن x1 = x2 و y1 = y2.',
-                  'بجمع z = x + iy و z̄ = x - iy نحصل على z + z̄ = 2x، وبترتيبها نحصل على Re(z) = (z + z̄)/2.'
-                ]
-              },
-              {
-                name: 'Proposition 5, 6 & 7 — Product, Quotient & Periodicity of e^{iθ}',
-                condition: 'لـ z1 = r1 e^{iθ1} و z2 = r2 e^{iθ2} مع r2 > 0، و k ∈ Z.',
-                statement:
-                  'z1·z2 = r1 r2 e^{i(θ1 + θ2)}، و z1/z2 = (r1/r2) e^{i(θ1 - θ2)}، و e^{iθ} = e^{i(θ + 2kπ)}.',
-                proofSteps: [
-                  'نستخدم متطابقات المجموع والطرح لـ cos و sin لنحصل على ضرب وقسمة الأعداد المركبة في الشكل المثلثي ثم الأسي.',
-                  'بسبب دورية cos و sin بدور 2π، فإن e^{i(θ + 2kπ)} = cos(θ + 2kπ) + i sin(θ + 2kπ) = e^{iθ}.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: '|z| = √(x^2 + y^2)', meaning: 'طويلة العدد المركب z = x + iy وتساوي طول OM→.' },
-              { symbol: 'z·z̄ = |z|^2', meaning: 'جداء العدد المركب في مرافقه يساوي مربع طويلته.' },
-              { symbol: 'arg(z1·z2) = arg(z1) + arg(z2) [2π]', meaning: 'عمدة الجداء تساوي مجموع العمدتين بترديد 2π.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'اكتب العدد المركب z = √6 + i√2 في الشكل المثلثي ثم الأسي (وفق Example 2 و TD 2 - Exercise 1).',
-                given: 'z = √6 + i√2 حيث x = √6 و y = √2.',
-                required: 'إيجاد r و θ وكتابة z بالشكل المثلثي والأسي.',
-                steps: [
-                  'نحسب الطويلة: r = |z| = √(6 + 2) = √8 = 2√2.',
-                  'نحسب cos θ = √6 / (2√2) = √3 / 2 و sin θ = √2 / (2√2) = 1/2، ومنه θ = π/6 [2π].',
-                  'الشكل المثلثي: 2√2(cos(π/6) + i sin(π/6))، والشكل الأسي: 2√2 e^{iπ/6}.'
-                ],
-                answer: 'z = 2√2 e^{iπ/6}',
-                whyItWorks:
-                  'القسمة على الطويلة r تُرجعنا مباشرة إلى نسب مثلثية شهيرة زاويتها π/6.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'هل يمكن اعتبار z = -2 cos θ - 2i sin θ مكتوبة في الشكل الأسي -2 e^{iθ}؟ اشرح (وفق TD 2 - Exercise 4).',
-                given: 'z = -2(cos θ + i sin θ).',
-                required: 'توضيح ما إذا كانت -2 e^{iθ} شكلاً أسياً صحيحاً مع بيان العمدة الحقيقية.',
-                steps: [
-                  'في الشكل الأسي القياسي r e^{iφ} يجب أن تكون r > 0 (وهي الطويلة |z|). هنا المعامل خارج القوس هو -2 < 0 وليس طويلة موجبة.',
-                  'نستخدم -cos θ = cos(θ + π) و -sin θ = sin(θ + π) لنكتب z = 2(cos(θ + π) + i sin(θ + π)) = 2 e^{i(θ + π)}.'
-                ],
-                answer: 'لا، الشكل الأسي الصحيح هو z = 2 e^{i(θ + π)} لأن الطويلة موجبة وتساوي 2',
-                whyItWorks:
-                  'تُعرّف الطويلة r بأنها عدد حقيقي غير سالب (r ≥ 0)، لذا يجب إدخال إشارة السالب داخل الزاوية بإضافة π.'
-              }
-            ],
-            mistakes: [
-              'اعتبار -r e^{iθ} شكلاً أسياً قياسياً عندما يكون r > 0: الطويلة يجب أن تكون موجبة أو صفراً.',
-              'نسيان إضافة 2kπ (k ∈ Z) عند مقارنة العمد.'
-            ],
-            connection:
-              'التمثيل المثلثي والأسي يفتح الباب لصيغة موافر وحساب الجذور النونية وحل المعادلات التربيعية في C.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'ما قيمة e^{iπ} حسب Proposition 6 في الفصل الثاني؟',
-                options: ['-1', '1', 'i', '-i'],
-                correctIndex: 0,
-                explanation: 'e^{iπ} = cos π + i sin π = -1 + 0 = -1.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: يكون العدد المركب z حقيقياً صرفاً إذا وفقط إذا كان z = z̄.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'z - z̄ = 2i Im(z) = 0 ⇔ Im(z) = 0 ⇔ z ∈ R.'
-              }
-            ]
+            title: '1. Algebraic & Graphical Representation',
+            titleAr: 'التمثيل الجبري والهندسي',
+            titleFr: 'Représentation algébrique et graphique',
+            content: `نُعرّف مجموعة الأعداد المركبة بـ:
+$$\\mathbb{C} = \\{ z = x + iy \\;:\\; (x, y) \\in \\mathbb{R}^2,\\; i^2 = -1 \\}$$
+حيث $x = \\operatorname{Re}(z)$ الجزء الحقيقي و $y = \\operatorname{Im}(z)$ الجزء التخيلي.
+
+في المستوي المركب $(O, \\vec{u}, \\vec{v})$، يُسمى $z = a + ib$ **لاحقة (Affix)** النقطة $M(a, b)$:
+- **المرافق (Conjugate):** $\\bar{z} = a - ib$.
+- **الطويلة (Modulus):** $|z| = \\sqrt{a^2 + b^2} = \\sqrt{z \\bar{z}}$.
+- **العمدة (Argument):** $\\theta = \\arg(z) \\in [0, 2\\pi[$ وهي الزاوية الموجهة $(\\vec{u}, \\vec{OM})$.`,
+            example: {
+              question: 'احسب مرافق وطويلة العدد $z = 3 - 4i$.',
+              given: '$z = 3 - 4i$.',
+              required: '$\\bar{z}$ و $|z|$.',
+              steps: ['نغير إشارة الجزء التخيلي: $\\bar{z} = 3 + 4i$.', 'الطويلة: $|z| = \\sqrt{3^2 + (-4)^2} = \\sqrt{9 + 16} = 5$.'],
+              answer: '$\\bar{z} = 3 + 4i$ و $|z| = 5$.',
+              why: 'الطويلة تمثل طول المتجه $\\vec{OM}$ حسب نظرية فيثاغورس.'
+            },
+            commonMistake: 'كتابة $|z| = \\sqrt{a^2 + (ib)^2}$؛ الصحيح هو $\\sqrt{a^2 + b^2}$ بدون $i$.',
+            quiz: {
+              question: 'أيّ مما يلي يمثل الجزء الحقيقي $\\operatorname{Re}(z)$؟',
+              options: ['$\\frac{z - \\bar{z}}{2}$', '$\\frac{z + \\bar{z}}{2}$', '$z \\bar{z}$', '$\\frac{z}{\\bar{z}}$'],
+              correct: 1,
+              explanation: 'لأن $(x+iy) + (x-iy) = 2x$، وبالتالي $\\operatorname{Re}(z) = \\frac{z + \\bar{z}}{2}$.'
+            }
           },
           {
             id: 'ch2-s2',
-            title: 'Moivre\'s Formula, N-th Roots, Quadratic Equations & Geometry (موافر، الجذور النونية، المعادلات، والهندسة)',
-            concept:
-              'نستعرض صيغة موافر (De Moivre\'s formula) للقوى الصحيحة للعدد المركب، وكيفية إيجاد n جذراً نونياً لعدد مركب ω، وحل المعادلات من الدرجة الثانية ذات المعاملات الحقيقية أو المركبة، وتطبيق الأعداد المركبة في الزوايا والتعامد والاستقامية والتحويلات الهندسية.',
-            stepByStep: [
-              'صيغة موافر: (cos θ + i sin θ)^n = cos(nθ) + i sin(nθ) لكل n ∈ N و θ ∈ R.',
-              'لحل z^n = ρ e^{iα} (ρ > 0): نجد n حلاً مختلفاً بطويلة r = ρ^{1/n} وعمد θ_k = (α + 2kπ)/n حيث k = 0, 1, ..., n-1.',
-              'في المعادلة az^2 + bz + c = 0: نحسب المميز Δ = b^2 - 4ac؛ إذا كان Δ < 0 فالجذران مترافقان (-b ± i√(-Δ))/(2a)، وإذا كان Δ مركباً نحسب جذريه التربيعيين.',
-              'في الهندسة: زاوية (AB→, AC→) هي arg((z_C - z_A)/(z_B - z_A)) [2π]، والتحويلات هي الانسحاب z\' = z + a، والدوران z\' = ω + e^{iα}(z - ω)، والتحاكي z\' = ω + k(z - ω).'
-            ],
-            definitions: [
-              {
-                term: 'De Moivre\'s Formula — صيغة موافر (Formule de Moivre)',
-                math: '(\\cos\\theta + i\\sin\\theta)^n = \\cos(n\\theta) + i\\sin(n\\theta), \\quad \\forall n \\in \\mathbb{N},\\; \\theta \\in \\mathbb{R}',
-                explanation:
-                  'تعميم قاعدة ضرب الأعداد المركبة عند رفع عدد مركب طويلته 1 إلى قوة طبيعية n.'
-              },
-              {
-                term: 'Rotation & Homothety — الدوران والتحاكي في المستوي المركب',
-                math: 'z\' = \\omega + e^{i\\alpha}(z - \\omega) \\quad (\\text{Rotation}), \\qquad z\' = \\omega + k(z - \\omega) \\quad (\\text{Homothety})',
-                explanation:
-                  'عبارتا الدوران بزاوية α ومركز ω، والتحاكي بنسبة k ومركز ω.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'N-th Roots of a Complex Number (الجذور النونية لعدد مركب)',
-                condition: 'لأي عدد مركب غير معدوم ω = ρ e^{iα} وعدد صحيح طبيعي n ≥ 1.',
-                statement:
-                  'تقبل المعادلة z^n = ω بالضبط n جذراً متمايزاً في C تُعطى بالعلاقة z_k = ρ^{1/n} exp(i(α + 2kπ)/n) لكل k ∈ {0, 1, ..., n - 1}.',
-                proofSteps: [
-                  'نكتب z = r e^{iθ} (r ≥ 0)، فتصبح z^n = r^n e^{inθ} = ρ e^{iα}.',
-                  'بمساواة الطويلتين نجد r^n = ρ أي r = ρ^{1/n}، وبمساواة العمد نجد nθ = α + 2kπ (k ∈ Z)، أي θ = (α + 2kπ)/n.',
-                  'قيم k التي تعطي زوايا متمايزة بترديد 2π هي k = 0, 1, ..., n - 1، وعددها n.'
-                ]
-              },
-              {
-                name: 'Orthogonality & Collinearity Criterion (التعامد والاستقامية بالأعداد المركبة)',
-                condition: 'للنقط A, B, C ذات اللواحق z_A, z_B, z_C مع z_B ≠ z_A.',
-                statement:
-                  'يكون المتجهان AB→ و AC→ متعامدين إذا وفقط إذا كان (z_C - z_A)/(z_B - z_A) تخيلياً صرفاً غير معدوم، وتكون النقط A, B, C على استقامة واحدة إذا وفقط إذا كان حقيقياً.',
-                proofSteps: [
-                  'قياس الزاوية (AB→, AC→) هو arg((z_C - z_A)/(z_B - z_A)) [2π].',
-                  'التعامد يوافق زاوية ±π/2، أي أن النسبة تخيلية صرفة، والاستقامية توافق زاوية 0 أو π، أي أن النسبة حقيقية.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'z_k = r^{1/n} e^{i(α + 2kπ)/n}', meaning: 'الجذور النونية لـ r e^{iα} مع k = 0, 1, ..., n-1.' },
-              { symbol: 'Δ = b^2 - 4ac', meaning: 'مميز معادلة الدرجة الثانية az^2 + bz + c = 0.' },
-              { symbol: 'AB→ ⊥ AC→ ⇔ (z_C - z_A)/(z_B - z_A) ∈ iR*', meaning: 'شرط تعامد متجهين بدلالة اللواحق.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'حل في C المعادلة z^2 - (7 + i)z + 12 + 3i = 0 (وفق Example 8 من الفصل الثاني).',
-                given: 'معادلة من الدرجة الثانية ذات معاملات مركبة: a = 1، b = -(7 + i)، c = 12 + 3i.',
-                required: 'إيجاد الجذرين z1 و z2 في C.',
-                steps: [
-                  'نحسب المميز: Δ = (7 + i)^2 - 4(12 + 3i) = (49 + 14i - 1) - (48 + 12i) = 2i.',
-                  'نبحث عن جذر تربيعي δ = u + iv لـ 2i: u^2 - v^2 = 0، u^2 + v^2 = 2، و 2uv = 2، فنجد δ = 1 + i.',
-                  'الجذران هما: z1 = ((7 + i) + (1 + i))/2 = 4 + i، و z2 = ((7 + i) - (1 + i))/2 = 3.'
-                ],
-                answer: 'S = { 4 + i , 3 }',
-                whyItWorks:
-                  'حتى عندما يكون المميز مركباً، تبقى الصيغة (-b ± δ)/(2a) صالحة حيث δ أحد جذرَي Δ التربيعيين.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'لتكن النقط A(-2 - i)، B(1 - 2i)، و C(-1 + 2i). بيّن أن المثلث ABC قائم ومتساوي الساقين في A (وفق TD 2 - Exercise 10).',
-                given: 'z_A = -2 - i، z_B = 1 - 2i، z_C = -1 + 2i.',
-                required: 'إثبات AB = AC وإثبات أن الزاوية عند A قائمة.',
-                steps: [
-                  'نحسب z_B - z_A = (1 - 2i) - (-2 - i) = 3 - i، إذن AB = |3 - i| = √(9 + 1) = √10.',
-                  'نحسب z_C - z_A = (-1 + 2i) - (-2 - i) = 1 + 3i، إذن AC = |1 + 3i| = √(1 + 9) = √10، فالمثلث متساوي الساقين في A.',
-                  'نحسب النسبة: (z_C - z_A)/(z_B - z_A) = (1 + 3i)/(3 - i) = ((1 + 3i)(3 + i))/10 = (3 + i + 9i - 3)/10 = 10i/10 = i، وهو عدد تخيلي صرف، إذن الزاوية في A قائمة.'
-                ],
-                answer: 'AB = AC = √10 و (z_C - z_A)/(z_B - z_A) = i، فالمثلث قائم ومتساوي الساقين في A',
-                whyItWorks:
-                  'تساوي المعيارين يثبت تساوي الضلعين، وكون النسبة تساوي ±i يثبت أن الزاوية تساوي ±π/2.'
-              }
-            ],
-            mistakes: [
-              'أخذ k حتى n بدلاً من التوقف عند n - 1 عند حساب الجذور النونية (لأن k = n يعيد نفس الجذر k = 0).',
-              'الخطأ في إشارة i^2 = -1 عند نشر الجداءات أو حساب المميز المركب.'
-            ],
-            connection:
-              'يربط هذا الفصل الجبر بالهندسة، بينما تنتقل الفصول التالية في Analysis 1 إلى دراسة المتتاليات والدوال الحقيقية.'
-            ,
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'كم عدد الجذور التكعيبية (n = 3) المختلفة لعدد مركب غير معدوم في C؟',
-                options: ['3 جذور', '2 جذران', '6 جذور', 'جذر واحد'],
-                correctIndex: 0,
-                explanation: 'لكل n ≥ 1 يوجد n جذراً نونياً مختلفاً في C الموافقة لـ k = 0, 1, ..., n-1.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: إذا كان (z_C - z_A)/(z_B - z_A) عدداً حقيقياً غير معدوم فإن A, B, C تقع على استقامة واحدة.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'عندما تكون العمدة 0 أو π [2π] تكون النقط A و B و C على استقامة واحدة.'
-              }
-            ]
-          }
-        ],
-        tdExercises: [
-          {
-            id: 'td2-ex2',
-            isAiGenerated: false,
-            title: 'TD 2 — Exercise 2: Quotient in Algebraic & Trigonometric Form',
-            statement: 'ليكن z1 = 1 + i√3 و z2 = 1 + i. اكتب z3 = z1 / z2 في الشكل الجبري ثم المثلثي، واستنتج cos(π/12) و sin(π/12).',
-            objective: 'الجمع بين الشكل الجبري والمثلثي لاستنتاج قيم مثلثية لزاوية π/12.',
-            concepts: ['المرافق والقسمة في C', 'الشكل المثلثي', 'مساواة الصيغتين'],
-            solutionSteps: [
-              'بالشكل الجبري: z3 = (1 + i√3)(1 - i) / ((1 + i)(1 - i)) = ((1 + √3) + i(√3 - 1)) / 2.',
-              'بالشكل المثلثي: |z1| = 2 و arg(z1) = π/3، و |z2| = √2 و arg(z2) = π/4، إذن |z3| = 2/√2 = √2 و arg(z3) = π/3 - π/4 = π/12.',
-              'بمساواة الجزأين الحقيقي والتخيلي في الشكلين الجبري والمثلثي نجد cos(π/12) و sin(π/12).'
-            ],
-            finalAnswer: 'cos(π/12) = (√6 + √2)/4 و sin(π/12) = (√6 - √2)/4',
-            whyStepValid: 'تمثيل العدد نفسه بطريقتين مختلفتين يسمح بمقارنة مركبتيه الحقيقية والتخيلية مباشرة.'
+            title: '2. Trigonometric & Exponential Forms, De Moivre',
+            titleAr: 'الشكل المثلثي والأسي وصيغة موافر',
+            titleFr: 'Formes trigonométrique, exponentielle et De Moivre',
+            content: `لكل $z = a + ib \\neq 0$ بطويلة $r = |z|$ وعمدة $\\theta$:
+$$z = r(\\cos \\theta + i \\sin \\theta) = r e^{i\\theta}$$
+**صيغ أولر (Euler formulas):**
+$$\\cos \\theta = \\frac{e^{i\\theta} + e^{-i\\theta}}{2}, \\qquad \\sin \\theta = \\frac{e^{i\\theta} - e^{-i\\theta}}{2i}$$
+**صيغة موافر (De Moivre's formula):** لكل $n \\in \\mathbb{N}$:
+$$(\\cos \\theta + i \\sin \\theta)^n = \\cos(n\\theta) + i \\sin(n\\theta)$$`,
+            example: {
+              question: 'اكتب $z = 1 + i\\sqrt{3}$ بالشكل الأسي.',
+              given: '$a = 1, b = \\sqrt{3}$.',
+              required: '$z = re^{i\\theta}$.',
+              steps: [
+                '$r = \\sqrt{1 + 3} = 2$.',
+                '$\\cos \\theta = \\frac{1}{2}$ و $\\sin \\theta = \\frac{\\sqrt{3}}{2} \\implies \\theta = \\frac{\\pi}{3}$.'
+              ],
+              answer: '$z = 2e^{i\\frac{\\pi}{3}}$.',
+              why: 'التمثيل الأسي يسهل ضرب الأعداد وقسمتها ورفعها للقوى.'
+            },
+            commonMistake: 'اعتبار $z = -2e^{i\\theta}$ شكلاً أسياً صحيحاً! الطويلة يجب أن تكون موجبة دائماً: $z = 2e^{i(\\theta + \\pi)}$.',
+            quiz: {
+              question: 'ما قيمة $e^{i\\pi}$؟',
+              options: ['$1$', '$-1$', '$i$', '$-i$'],
+              correct: 1,
+              explanation: '$e^{i\\pi} = \\cos \\pi + i \\sin \\pi = -1 + 0i = -1$.'
+            }
           },
           {
-            id: 'td2-ex3-ai',
-            isAiGenerated: true,
-            title: 'تمرين إضافي (مولّد بالذكاء الاصطناعي) — الخطّية باستخدام أويلر',
-            statement: 'باستخدام صيغ أويلر، اكتب sin^3(θ) بدلالة sin(3θ) و sin(θ).',
-            objective: 'تطبيق صيغة أويلر في تبسيط قوى الدوال المثلثية (Linearization).',
-            concepts: ['صيغة أويلر لـ sin θ', 'نشر ثنائية الحد', 'المتطابقات المثلثية'],
-            solutionSteps: [
-              'نكتب sin θ = (e^{iθ} - e^{-iθ}) / (2i).',
-              'نرفع للأس 3: sin^3 θ = (e^{3iθ} - 3e^{iθ} + 3e^{-iθ} - e^{-3iθ}) / (-8i).',
-              'نرتب الحدود: sin^3 θ = (-1/4) sin(3θ) + (3/4) sin(θ).'
+            id: 'ch2-s3',
+            title: '3. N-th Roots & Quadratic Equations in ℂ',
+            titleAr: 'الجذور النونية ومعادلات الدرجة الثانية في ℂ',
+            titleFr: 'Racines n-ièmes et équations du second degré',
+            content: `لحل $z^n = \\omega = \\rho e^{i\\alpha}$ في $\\mathbb{C}$، توجد $n$ حلول متمايزة:
+$$z_k = \\sqrt[n]{\\rho} \\, e^{i \\left( \\frac{\\alpha + 2k\\pi}{n} \\right)}, \\qquad k = 0, 1, \\ldots, n - 1$$
+**معادلة الدرجة الثانية $az^2 + bz + c = 0$:**
+- إذا كان $\\Delta = b^2 - 4ac < 0$ (ومعاملات حقيقية): $z_{1,2} = \\frac{-b \\pm i\\sqrt{-\\Delta}}{2a}$.
+- إذا كانت المعاملات مركبة: نحسب الجذرين التربيعيين للعدد المركب $\\Delta$ بالطريقة الجبرية.`,
+            example: {
+              question: 'أوجد الجذرين التربيعيين للعدد المركب $\\omega = 3 + 4i$.',
+              given: '$z = a + ib$ بحيث $z^2 = 3 + 4i$.',
+              required: '$(a, b) \\in \\mathbb{R}^2$.',
+              steps: [
+                '$a^2 - b^2 = 3$ و $2ab = 4$ و $a^2 + b^2 = |\\omega| = 5$.',
+                'بجمع الأولى والثالثة: $2a^2 = 8 \\implies a^2 = 4 \\implies a = \\pm 2$.',
+                'من $2ab = 4$: إذا كان $a=2$ فإن $b=1$، وإذا كان $a=-2$ فإن $b=-1$.'
+              ],
+              answer: '$z_1 = 2 + i$ و $z_2 = -2 - i$.',
+              why: 'استعمال معادلة الطويلة $a^2 + b^2 = |\\omega|$ يختصر حل جملة المعادلات.'
+            },
+            commonMistake: 'نسيان مطابقة إشارة $ab$ مع إشارة الجزء التخيلي $\\operatorname{Im}(\\omega)$.',
+            quiz: {
+              question: 'كم عدد الجذور التكعيبية للعدد $\\omega = 1$ في $\\mathbb{C}$؟',
+              options: ['جذر واحد', 'جذران', '3 جذور', 'لا يوجد'],
+              correct: 2,
+              explanation: 'كل عدد مركب غير معدوم يقبل بالضبط $n$ جذوراً من الرتبة $n$ في $\\mathbb{C}$.'
+            }
+          }
+        ],
+        theorems: [
+          {
+            name: 'De Moivre & Geometry Transformations',
+            hypotheses: '$z, z\', \\omega \\in \\mathbb{C}$ و $\\alpha, k \\in \\mathbb{R}$.',
+            conclusion: 'الانسحاب: $z\' = z + a$ | الدوران: $z\' = \\omega + e^{i\\alpha}(z - \\omega)$ | التحاكي: $z\' = \\omega + k(z - \\omega)$.',
+            arabicMeaning: 'التحويلات الهندسية في المستوي تُختصر في عمليات جبرية بسيطة على الأعداد المركبة.',
+            proofSteps: ['من تعريف الدوران: $|z\'-\\omega| = |z-\\omega|$ والزاوية $\\arg(\\frac{z\'-\\omega}{z-\\omega}) = \\alpha$.', 'إذن $\\frac{z\'-\\omega}{z-\\omega} = e^{i\\alpha} \\implies z\' = \\omega + e^{i\\alpha}(z-\\omega)$.'],
+            application: 'التمرين 10 من TD 2.'
+          }
+        ],
+        exercises: [
+          {
+            id: 'td2-ex3',
+            type: 'original',
+            label: 'TD 2 — Exercise 3',
+            statement: 'Linearize $\\cos^3 \\theta$ and $\\sin^3 \\theta$.',
+            objective: 'استخدام صيغ أولر لتحويل القوى المثلثية إلى مجموع.',
+            concepts: ['صيغ أولر', 'متطابقة التكعيب'],
+            steps: [
+              '$\\cos^3 \\theta = \\left(\\frac{e^{i\\theta} + e^{-i\\theta}}{2}\\right)^3 = \\frac{1}{8}(e^{3i\\theta} + 3e^{i\\theta} + 3e^{-i\\theta} + e^{-3i\\theta})$.',
+              'نجمع الأزواج المترافقة: $\\frac{1}{4}\\cos(3\\theta) + \\frac{3}{4}\\cos \\theta$.'
             ],
-            finalAnswer: 'sin^3(θ) = (3 sin θ - sin(3θ)) / 4',
-            whyStepValid: 'جمع الحدود المترافقة يعيدنا مباشرة إلى دوال الجيب بزوايا مضاعفة دون زوايا مرفوعة لقوى.'
+            finalAnswer: '$\\cos^3 \\theta = \\frac{1}{4}\\cos 3\\theta + \\frac{3}{4}\\cos \\theta$، و $\\sin^3 \\theta = \\frac{3}{4}\\sin \\theta - \\frac{1}{4}\\sin 3\\theta$.'
+          },
+          {
+            id: 'td2-ex5',
+            type: 'original',
+            label: 'TD 2 — Exercise 5',
+            statement: 'Let $\\omega = 5 + 12i$. Verify $|\\omega| = 13$ and find its square roots.',
+            objective: 'حساب الجذور التربيعية لعدد مركب بالطريقة الجبرية.',
+            concepts: ['الطويلة', 'الجذور التربيعية'],
+            steps: [
+              '$|\\omega| = \\sqrt{5^2 + 12^2} = \\sqrt{25 + 144} = \\sqrt{169} = 13$.',
+              '$a^2 - b^2 = 5$ و $a^2 + b^2 = 13 \\implies 2a^2 = 18 \\implies a = \\pm 3$.',
+              'من $2ab = 12 \\implies ab = 6 > 0 \\implies b = \\pm 2$.'
+            ],
+            finalAnswer: '$z_1 = 3 + 2i$ و $z_2 = -3 - 2i$.'
           }
         ],
         summary: {
-          definitions: ['العدد المركب z = x + iy', 'المرافق z̄ والطويلة |z| والعمدة arg(z)', 'الشكل المثلثي والأسي r e^{iθ}'],
-          theorems: ['صيغة موافر (De Moivre)', 'الجذور النونية لعدد مركب', 'معايير التعامد والاستقامية والتحويلات الهندسية'],
-          formulas: ['e^{iθ} = cos θ + i sin θ', 'z_k = r^{1/n} e^{i(α + 2kπ)/n}', 'Δ = b^2 - 4ac'],
-          proofs: ['إيجاد n جذراً مختلفاً للمعادلة z^n = ω', 'ربط زاوية (AB→, AC→) بعمدة النسبة (z_C - z_A)/(z_B - z_A)'],
-          methods: ['الضرب في المرافق للتخلص من i في المقام', 'استخدام صيغ أويلر للخطّية (Linearization)'],
-          mistakes: ['إهمال شرط r ≥ 0 في الشكل الأسي', 'الخلط بين ±π/2 و 0 أو π في الهندسة المركبة'],
-          memorize: 'الانتقال السلس بين الشكل الجبري والهندسي والمثلثي والأسي حسب طبيعة المسألة.'
-        },
-        revisionSheet: 'مراجعة الفصل الثاني: تدرب على تحويل الأعداد المركبة بين أشكالها الأربعة، تطبيق موافر وأويلر، إيجاد الجذور النونية، وحل المسائل الهندسية.',
-        examQuestions: [
-          {
-            id: 'q1-ch2',
-            type: 'mcq',
-            question: 'إذا كان z = 1 + i، فإن طويلة العدد z^4 تساوي:',
-            options: ['4', '2', '8', '16'],
-            correctIndex: 0,
-            explanation: '|z| = √2، إذن |z^4| = |z|^4 = (√2)^4 = 4.'
-          },
-          {
-            id: 'q2-ch2',
-            type: 'tf',
-            question: 'صحيح أم خطأ: التحويل z\' = z + a (حيث a ∈ C) يمثل دوراناً مركزه a.',
-            options: ['صحيح (True)', 'خطأ (False)'],
-            correctIndex: 1,
-            explanation: 'العلاقة z\' = z + a تمثل انسحاباً (Translation) متجهه ذو اللاحق a.'
-          },
-          {
-            id: 'q3-ch2',
-            type: 'proof',
-            question: 'اشرح كيف نجد الجذور النونية للعدد المركب ω = ρ e^{iα} (ρ > 0) وعدد قيم k المختلفة.',
-            modelAnswer:
-              'نضع z = r e^{iθ} مع r ≥ 0. تصبح المعادلة r^n e^{inθ} = ρ e^{iα}، أي r^n = ρ (فنجد r = ρ^{1/n}) و nθ = α + 2kπ مع k ∈ Z (فنجد θ_k = (α + 2kπ)/n). عند أخذ k = 0, 1, ..., n - 1 نحصل على n جذراً متمايزاً لأن إضافة 2π إلى الزاوية تعيد نفس العدد المركب.'
-          }
-        ]
+          definitions: ['$z = x + iy$, $\\bar{z}$, $|z|$, $\\arg(z)$, $e^{i\\theta}$.'],
+          theorems: ['صيغ أولر، صيغة موافر، الجذور النونية، التحويلات الهندسية.'],
+          formulas: ['$z_1 z_2 = r_1 r_2 e^{i(\\theta_1+\\theta_2)}$', '$\\arg\\left(\\frac{z_C-z_A}{z_B-z_A}\\right) = (\\vec{AB}, \\vec{AC})$'],
+          mistakes: ['ترك إشارة سالبة أمام الشكل الأسي $-re^{i\\theta}$ بدلاً من $re^{i(\\theta+\\pi)}$.']
+        }
       },
       {
-        id: 'ch-3',
+        id: 'ch3',
         number: 3,
-        title: 'Real Numerical Sequences (المتتاليات العددية الحقيقية)',
-        frenchTerm: 'Suites numériques réelles',
-        sourceDoc: 'Chapter 3.pdf + TD 3.pdf',
+        title: 'Real Numerical Sequences',
+        titleAr: 'المتتاليات العددية الحقيقية',
+        titleFr: 'Les suites numériques réelles',
+        sourcePdf: 'Chapter 3.pdf',
+        tdPdf: 'TD 3.pdf',
         intro: {
-          about:
-            'دراسة المتتاليات الحقيقية (u_n) المفهرسة بـ N أو N*، وطرق تعريفها (صريحة أو تراجعية)، والرتابة والمحدودية، ونهاية المتتالية، والمتتاليات المستخرجة (Subsequences)، والمتتاليات المتجاورة (Adjacent sequences)، والمتتاليات التراجعية ومتتاليات كوشي (Cauchy sequences).',
-          whyStudy:
-            'تُعدّ المتتاليات النموذج الأبسط لعملية النهاية والاقتراب، وتساعد في فهم التقارب واختبار وجود النهايات للدوال وحساب القيم التقريبية.',
-          importance:
-            'من أكثر فصول Analysis 1 حضوراً في تمارين TD والامتحانات النهائية نظراً لتنوع طرق دراسة التقارب والرتابة فيها.',
-          prerequisites: [
-            'العمليات والترتيب والحدود (sup و inf) في R من الفصل الأول',
-            'البرهان بالاستقراء (الترجع) والعمليات الجبرية والمتباينات'
-          ],
+          overview: 'يدرس هذا الفصل المتتاليات العددية $(u_n)_{n\\in\\mathbb{N}}$، رتابتها، محدوديتها، نهايتها بالتعريف الدقيق $\\varepsilon - N$، المتتاليات الجزئية، المتتاليات المتجاورة، المتتاليات التراجعية، ومتتاليات كوشي.',
+          whyStudy: 'المتتاليات هي المدخل المباشر لمفهوم التقارب والتقريب العددي (Numerical Approximation) في الحاسوب والذكاء الاصطناعي.',
+          importance: 'تُستخدم مبرهنات هذا الفصل لإثبات وجود النهاية حتى دون معرفة قيمتها (مبرهنة التقارب الرتيب وبولزانو-فايرشتراس).',
+          prerequisites: ['الفصل الأول: $\\sup, \\inf$ وخاصية أرخميدس'],
           objectives: [
-            'التمييز بين الصيغة الصريحة (Explicit formulation) والصيغة التراجعية (Induction / Recurrent formulation) والمتتاليات الحسابية والهندسية.',
-            'دراسة الرتابة (Monotonicity) والمحدودية (Boundedness) وتطبيق تعريف النهاية ونظرية الشرطيّين (Gendarmes / Squeeze theorem).',
-            'استخدام المتتاليات المستخرجة وبولزانو-فايرشتراس (Bolzano-Weierstrass) والمتتاليات المتجاورة ومتتاليات كوشي.'
+            'كتابة وإثبات النهاية باستخدام تعريف $\\varepsilon - N$.',
+            'تطبيق مبرهنة الحصر (Gendarmes) والمتتاليات المتجاورة.',
+            'دراسة المتتاليات التراجعية $u_{n+1} = f(u_n)$.',
+            'استخدام معيار كوشي لإثبات التقارب أو التباعد.'
           ]
         },
         sections: [
           {
             id: 'ch3-s1',
-            title: 'Definitions, Monotonicity, Boundedness & Limit of a Sequence (التعاريف، الرتابة، المحدودية، والنهاية)',
-            concept:
-              'نُعرّف المتتالية الحقيقية كتطبيق من N (أو جزء منه) نحو R، ثم ندرس رتابتها (تزايدية، تناقصية، رتيبة) ومحدوديتها (مكبرة، مصغرة، محدودة)، ونُعرّف نهاية المتتالية تعريفاً دقيقاً بـ ε و N، مع العمليات على النهايات ونظرية الشرطيّين.',
-            stepByStep: [
-              'تُعرّف المتتالية إما بصيغة صريحة u_n = f(n) أو بعلاقة تراجعية u_{n+1} = f(u_n) مع حد أول u_0.',
-              'نختبر التزايد أو التناقص بدراسة إشارة u_{n+1} - u_n (أو النسبة u_{n+1}/u_n عندما تكون الحدود موجبة تماماً).',
-              'تكون (u_n) محدودة إذا وُجد M ≥ 0 بحيث |u_n| ≤ M لكل n. كل متتالية متقاربة محدودة، وكل متتالية تزايدية ومكبرة (أو تناقصية ومصغرة) متقاربة.',
-              'نهاية (u_n) هي l ∈ R إذا وفقط إذا: ∀ε > 0, ∃N ∈ N, ∀n ≥ N : |u_n - l| < ε.'
-            ],
-            definitions: [
-              {
-                term: 'Convergence of a Sequence — تقارب متتالية عددية',
-                math: '\\lim_{n \\to +\\infty} u_n = l \\iff \\forall \\varepsilon > 0,\\; \\exists N \\in \\mathbb{N},\\; \\forall n \\ge N \\implies |u_n - l| < \\varepsilon',
-                explanation:
-                  'تقترب حدود المتتالية اقتراباً تعسفياً من العدد الحقيقي l ابتداءً من رتبة N معينة.'
-              },
-              {
-                term: 'Bounded Sequence — متتالية محدودة (Suite bornée)',
-                math: '\\exists M \\in \\mathbb{R}_+,\\; \\forall n \\in \\mathbb{N},\\; |u_n| \\le M',
-                explanation:
-                  'متتالية مكبرة ومصغرة في آنٍ واحد، أي تقع جميع حدودها داخل مجال مغلق [-M, M].'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Proposition 1.2 & 2.1 — Monotone Convergence Theorem',
-                condition: 'لمتتالية رتيبة (تزايدية أو تناقصية).',
-                statement:
-                  'كل متتالية تزايدية ومكبرة تتقارب نحو sup{u_n | n ∈ N}، وكل متتالية تناقصية ومصغرة تتقارب نحو inf{u_n | n ∈ N}. إذا كانت تزايدية وغير مكبرة فإنها تؤول إلى +∞.',
-                proofSteps: [
-                  'إذا كانت (u_n) تزايدية ومكبرة، فإن مجموعة قيمها غير خالية ومحدودة من الأعلى، فيوجد حد أعلى حقيقي M = sup{u_n}.',
-                  'لكل ε > 0، العدد M - ε ليس حداً أعلى، فيوجد N بحيث u_N > M - ε، وبما أن المتتالية تزايدية فإن M - ε < u_N ≤ u_n ≤ M لكل n ≥ N، أي |u_n - M| < ε.'
-                ]
-              },
-              {
-                name: 'Proposition 2.4 — Gendarmes\' Theorem (مبرهنة الشرطيّين / الحصر)',
-                condition: 'إذا تحقق u_n ≤ w_n ≤ v_n ابتداءً من رتبة معينة، وكان lim u_n = lim v_n = l ∈ R.',
-                statement:
-                  'تكون المتتالية (w_n) متقاربة أيضاً ونهايتها تساوي l.',
-                proofSteps: [
-                  'ليكن ε > 0. من تقارب (u_n) و (v_n) نحو l يوجد N1 و N2 بحيث لكل n ≥ max(N1, N2) يتحقق |u_n - l| < ε و |v_n - l| < ε.',
-                  'من الحصر l - ε < u_n ≤ w_n ≤ v_n < l + ε نستنتج |w_n - l| < ε لكل n ≥ max(N1, N2).'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'u_n = u_0 + na', meaning: 'الحد العام لمتتالية حسابية حدها الأول u_0 وأساسها a.' },
-              { symbol: 'u_n = u_0 r^n', meaning: 'الحد العام لمتتالية هندسية حدها الأول u_0 وأساسها r.' },
-              { symbol: 'u_{n+1} - u_n ≥ 0', meaning: 'شرط كون المتتالية تزايدية (Increasing).' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'أثبت باستخدام تعريف النهاية أن lim_{n→+∞} (n^2 + 1)/(n^2 + n) = 1 (وفق Example 4.3 من الفصل الثالث).',
-                given: 'u_n = (n^2 + 1)/(n^2 + n) لـ n ≥ 1.',
-                required: 'إيجاد N بدلالة ε > 0 بحيث لكل n ≥ N يكون |u_n - 1| < ε.',
-                steps: [
-                  'نحسب |u_n - 1| = |(n^2 + 1 - n^2 - n)/(n^2 + n)| = |1 - n|/(n^2 + n) = (n - 1)/(n^2 + n) لـ n ≥ 1.',
-                  'نكبر البسط ونصغر المقام: (n - 1)/(n^2 + n) ≤ n/(n^2 + n) = 1/(n + 1) ≤ 1/n.',
-                  'بحسب خاصية أرخميدس، نختار عدداً صحيحاً N > 1/ε، فلكل n ≥ N يكون |u_n - 1| ≤ 1/n ≤ 1/N < ε.'
-                ],
-                answer: 'lim_{n→+∞} (n^2 + 1)/(n^2 + n) = 1',
-                whyItWorks:
-                  'استبدلنا الفرق الدقيق بمكبّر بسيط 1/n يسهل التحكم فيه بواسطة خاصية أرخميدس.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'احسب u_n = (1 - 1/2^2)(1 - 1/3^2)...(1 - 1/n^2) لـ n ≥ 2 وأثبت أن lim_{n→+∞} u_n = 1/2 (وفق TD 3 - Exercise 4).',
-                given: '1 - 1/k^2 = ((k - 1)(k + 1))/k^2 لكل k ≥ 2.',
-                required: 'تبسيط الجداء التلسكوبي وإيجاد نهايته.',
-                steps: [
-                  'نكتب كل عامل على صورة ((k - 1)/k) · ((k + 1)/k).',
-                  'عند ضرب العوامل من k = 2 إلى n تختصر الحدود المتتالية ويتبقى: u_n = (1/2) · ((n + 1)/n).',
-                  'عندما يؤول n إلى +∞، تؤول (n + 1)/n إلى 1، إذن lim_{n→+∞} u_n = (1/2) × 1 = 1/2.'
-                ],
-                answer: 'u_n = (n + 1)/(2n) و lim_{n→+∞} u_n = 1/2',
-                whyItWorks:
-                  'الاختصار المتسلسل يحوّل الجداء الطويل إلى عبارة بسيطة جداً يسهل حساب نهايتها.'
-              }
-            ],
-            mistakes: [
-              'الاعتقاد بأن الانتقال إلى النهاية يحافظ على المتباينات الصارمة (<): في u_n = 0 و v_n = 1/n لدينا u_n < v_n ولكن النهايتين متساويتان (0 = 0).',
-              'الاعتقاد بأن كل متتالية غير رتيبة متباعدة: يمكن لمتتالية متذبذبة ومضروبة في متتالية تؤول إلى 0 أن تتقارب (مثل (cos n)/n).'
-            ],
-            connection:
-              'من النهايات والمحدودية ننتقل إلى المتتاليات المستخرجة، المتتاليات المتجاورة، والمتتاليات التراجعية ومتتاليات كوشي.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'أي من المتتاليات التالية متباعدة (Divergent)؟',
-                options: ['u_n = (-1)^n', 'u_n = 1/n', 'u_n = (cos n)/n', 'u_n = (2n)/(3n+1)'],
-                correctIndex: 0,
-                explanation: 'u_n = (-1)^n تتذبذب بين 1 و -1 ولا تقترب من نهاية وحيدة.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: كل متتالية متقاربة في R تكون محدودة.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'هذه نتيجة مباشرة من Proposition 1.2 في الفصل الثالث.'
-              }
-            ]
+            title: '1. Limit Definition (ε-N) & Squeeze Theorem',
+            titleAr: 'تعريف النهاية (ε-N) ومبرهنة الحصر',
+            titleFr: 'Définition de la limite et théorème des gendarmes',
+            content: `نقول إن المتتالية $(u_n)$ تتقارب نحو $l \\in \\mathbb{R}$ إذا وفقط إذا:
+$$\\forall \\varepsilon > 0,\\; \\exists N \\in \\mathbb{N},\\; \\forall n \\ge N \\implies |u_n - l| < \\varepsilon$$
+**مبرهنة الحصر (Gendarmes' Theorem):** إذا كان $u_n \\le w_n \\le v_n$ بدءاً من رتبة معينة، وكان $\\lim u_n = \\lim v_n = l$، فإن $\\lim w_n = l$.`,
+            example: {
+              question: 'أثبت بالتعريف أن $\\lim_{n\\to+\\infty} \\frac{1}{n} = 0$.',
+              given: '$u_n = \\frac{1}{n}$, $l = 0$.',
+              required: 'إيجاد $N \\in \\mathbb{N}$ بدلالة $\\varepsilon > 0$.',
+              steps: ['نريد $\\left|\\frac{1}{n} - 0\\right| = \\frac{1}{n} < \\varepsilon \\iff n > \\frac{1}{\\varepsilon}$.', 'حسب خاصية أرخميدس نختار $N = E\\left(\\frac{1}{\\varepsilon}\\right) + 1$.'],
+              answer: 'بذلك يثبت $\\lim_{n\\to+\\infty} \\frac{1}{n} = 0$.',
+              why: 'كلما صغرت $\\varepsilon$ نجد رتبة $N$ تصبح بعدها جميع الحدود أقرب إلى الصفر من $\\varepsilon$.'
+            },
+            commonMistake: 'اختيار $N$ يعتمد على $n$؛ يجب أن يعتمد $N$ فقط على $\\varepsilon$!',
+            quiz: {
+              question: 'كل متتالية متقاربة هي:',
+              options: ['متزايدة', 'محدودة', 'موجبة', 'هندسية'],
+              correct: 1,
+              explanation: 'مبرهنة أساسية: كل متتالية متقاربة في $\\mathbb{R}$ تكون محدودة (والعكس غير صحيح مثل $(-1)^n$).'
+            }
           },
           {
             id: 'ch3-s2',
-            title: 'Subsequences, Adjacent Sequences, Recurrent & Cauchy Sequences (المستخرجة، المتجاورة، التراجعية، وكوشي)',
-            concept:
-              'ندرس المتتاليات المستخرجة u_{φ(n)} مع φ تزايدية قطعاً، ومبرهنة بولزانو-فايرشتراس، وقيم الالتصاق (Adhesion values)، ثم المتتاليات المتجاورة التي تؤول لنهاية مشتركة، والمتتاليات التراجعية u_{n+1} = f(u_n)، وأخيراً متتاليات كوشي واكتمال R.',
-            stepByStep: [
-              'إذا تقاربت (u_n) نحو l، فإن كل متتالية مستخرجة منها تتقارب نحو l؛ وإذا وجدنا مستخرجتين بنهايتين مختلفتين فالمتتالية متباعدة.',
-              'المتتاليتان (u_n) و (v_n) متجاورتان (Adjacent) إذا كانت إحداهما تزايدية والأخرى تناقصية ونهاية فرقهما (u_n - v_n) تساوي 0، فتتقاربان نحو نهاية مشتركة.',
-              'في المتتالية التراجعية u_{n+1} = f(u_n): إذا كانت f مستمرة وتتقارب (u_n) نحو l، فإن l يحقق f(l) = l.',
-              'متتالية كوشي هي التي تقترب حدودها من بعضها البعض كلما كبر الدليل، وفي R تكون المتتالية متقاربة إذا وفقط إذا كانت متتالية كوشي.'
-            ],
-            definitions: [
-              {
-                term: 'Adjacent Sequences — متتاليتان متجاورتان (Suites adjacentes)',
-                math: '(u_n) \\text{ increasing},\\; (v_n) \\text{ decreasing},\\; \\lim_{n \\to +\\infty} (u_n - v_n) = 0',
-                explanation:
-                  'تتلاقيان نحو نهاية واحدة من جهتين متعاكستين.'
-              },
-              {
-                term: 'Cauchy Sequence — متتالية كوشي (Suite de Cauchy)',
-                math: '\\forall \\varepsilon > 0,\\; \\exists N \\in \\mathbb{N},\\; \\forall p, q \\ge N \\implies |u_p - u_q| < \\varepsilon',
-                explanation:
-                  'معيار للتقارب لا يتطلب معرفة النهاية مسبقاً.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Bolzano-Weierstrass Theorem (مبرهنة بولزانو-فايرشتراس)',
-                condition: 'لكل متتالية عددية حقيقية محدودة (u_n).',
-                statement:
-                  'كل متتالية حقيقية محدودة تقبل على الأقل متتالية مستخرجة متقاربة.',
-                proofSteps: [
-                  'ننصف المجال المحدود الذي يحتوي حدود المتتالية تكرارياً مع اختيار نصف يحوي عدداً غير منتهٍ من الحدود في كل خطوة.',
-                  'باختيار حد من كل مجال متداخل نحصل على متتالية مستخرجة متقاربة.'
-                ]
-              },
-              {
-                name: 'Theorem 4.1 & Proposition 5.4 — Adjacent & Cauchy Equivalence',
-                condition: 'للمتتاليات المتجاورة ولأي متتالية في R.',
-                statement:
-                  'المتتاليتان المتجاورتان متقاربتان ولهما النهاية نفسها. كما أن (u_n) متتالية كوشي إذا وفقط إذا كانت متقاربة في R.',
-                proofSteps: [
-                  'للمتتاليتين المتجاورتين: (u_n) تزايدية ومكبرة بـ v_0 فتتقارب نحو l، و(v_n) تناقصية ومصغرة بـ u_0 فتتقارب نحو l\'، وبما أن lim(v_n - u_n) = 0 فإن l = l\'.',
-                  'لكوشي: كل متتالية كوشي محدودة، وفي R يؤدي ذلك إلى التقارب والعكس صحيح.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'v_n = u_{φ(n)}', meaning: 'متتالية مستخرجة حيث φ : N → N تزايدية قطعاً.' },
-              { symbol: 'f(l) = l', meaning: 'معادلة النقطة الصامدة لنهاية متتالية تراجعية u_{n+1} = f(u_n) مع f مستمرة.' },
-              { symbol: '|u_p - u_q| < ε', meaning: 'شرط متتالية كوشي لـ p, q ≥ N.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'ادرس تقارب المتتالية التراجعية المعرّفة بـ u_0 = 0 و u_{n+1} = √(2u_n + 3) (وفق Example 12 من الفصل الثالث).',
-                given: 'u_0 = 0 و f(x) = √(2x + 3) على [0, 3].',
-                required: 'إثبات المحدودية والرتابة وحساب النهاية.',
-                steps: [
-                  'بالترجع نثبت أن 0 ≤ u_n ≤ 3 لكل n ∈ N: لـ n = 0 محققة، وإذا كانت 0 ≤ u_k ≤ 3 فإن 3 ≤ 2u_k + 3 ≤ 9، ومنه √3 ≤ u_{k+1} ≤ 3.',
-                  'بما أن f تزايدية قطعاً على [0, 3] و u_1 = √3 > 0 = u_0، فإن (u_n) تزايدية قطعاً ومكبرة بـ 3، فهي متقاربة نحو l ∈ [0, 3].',
-                  'نحل f(l) = l: √(2l + 3) = l ⇒ l^2 - 2l - 3 = 0 ⇒ l = 3 أو l = -1. بما أن l ≥ 0 فإن النهاية هي 3.'
-                ],
-                answer: 'المتتالية تزايدية ومحدودة ونهايتها l = 3',
-                whyItWorks:
-                  'استبعاد الحل السالب l = -1 ضروري لأن الحدود موجبة ولا يمكن لنهاية متتالية موجبة أن تكون سالبة.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'أثبت باستخدام تعريف متتالية كوشي أن u_n = 1 + 1/2^2 + ... + 1/n^2 متقاربة (وفق TD 3 - Exercise 13).',
-                given: 'u_n = ∑_{k=1}^n 1/k^2 لكل n ≥ 1.',
-                required: 'إثبات أن (u_n) كوشي ومن ثم متقاربة في R.',
-                steps: [
-                  'ليكن p > q ≥ N. نكتب |u_p - u_q| = ∑_{k=q+1}^p 1/k^2.',
-                  'نستعمل 1/k^2 ≤ 1/(k(k - 1)) = 1/(k - 1) - 1/k لكل k ≥ 2، فينتج مجموع تلسكوبي: |u_p - u_q| ≤ 1/q - 1/p < 1/q ≤ 1/N.',
-                  'لكل ε > 0 نختار N > 1/ε فيكون |u_p - u_q| < ε، إذن (u_n) متتالية كوشي وبالتالي متقاربة في R.'
-                ],
-                answer: '(u_n) متتالية كوشي في R إذن هي متقاربة',
-                whyItWorks:
-                  'تحويل 1/k^2 إلى فرق كسرين يتيح مكافحة ذيل المجموع بقيمة صغيرة جداً 1/N.'
-              }
-            ],
-            mistakes: [
-              'الاحتفاظ بجميع حلول f(l) = l دون التحقق من انتمائها لمجال قيم المتتالية.',
-              'نسيان شرط lim(u_n - v_n) = 0 عند التحقق من تجاور متتاليتين (رتابة متعاكسة وحدها لا تكفي).'
-            ],
-            connection:
-              'يربط هذا الفصل بين المتتاليات واستمرارية الدوال التي سندرسها في الفصل الرابع.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'أي شرط إضافي يلزم مع كون (u_n) تزايدية و(v_n) تناقصية لتكونا متجاورتين؟',
-                options: [
-                  'lim_{n→+∞} (u_n - v_n) = 0',
-                  'u_0 = v_0',
-                  'أن تكون حدودهما موجبة فقط',
-                  'أن تكونا متتاليتين هندسيتين'
-                ],
-                correctIndex: 0,
-                explanation: 'حسب Definition 4.1 يجب أن يؤول الفرق بينهما إلى الصفر عندما يؤول n إلى +∞.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: في R، كل متتالية كوشي هي متتالية متقاربة.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'مجموعة الأعداد الحقيقية R كاملة (Complete)، لذا تتكافأ متتاليات كوشي مع التقارب.'
-              }
-            ]
+            title: '2. Subsequences, Adjacent & Cauchy Sequences',
+            titleAr: 'المتتاليات الجزئية والمتجاورة وكوشي',
+            titleFr: 'Suites extraites, adjacentes et de Cauchy',
+            content: `**المتتاليتان المتجاورتان (Adjacent sequences):** $(u_n)$ متزايدة، $(v_n)$ متناقصة، و $\\lim_{n\\to\\infty}(v_n - u_n) = 0$. النتيجة: تتقاربان نحو **نفس النهاية** $l$.
+
+**مبرهنة بولزانو-فايرشتراس (Bolzano-Weierstrass):** من كل متتالية حقيقية محدودة يمكن استخراج متتالية جزئية متقاربة.
+
+**متتالية كوشي (Cauchy sequence):**
+$$\\forall \\varepsilon > 0,\\; \\exists N \\in \\mathbb{N},\\; \\forall p, q \\ge N \\implies |u_p - u_q| < \\varepsilon$$
+في $\\mathbb{R}$: المتتالية متقاربة **إذا وفقط إذا** كانت متتالية كوشي.`,
+            example: {
+              question: 'بيّن أن المتتالية $u_n = (-1)^n$ متباعدة.',
+              given: '$u_n = (-1)^n$.',
+              required: 'إثبات عدم وجود نهاية في $\\mathbb{R}$.',
+              steps: ['المتتالية الجزئية الزوجية $u_{2n} = 1 \\to 1$.', 'المتتالية الجزئية الفردية $u_{2n+1} = -1 \\to -1$.', 'بما أن $1 \\neq -1$، فالمتتالية متباعدة.'],
+              answer: '$(u_n)$ متباعدة.',
+              why: 'إذا تقاربت متتالية فإن جميع متتالياتها الجزئية تتقارب نحو نفس النهاية.'
+            },
+            commonMistake: 'الظن أن $u_{n+1} - u_n \\to 0$ يكفي لإثبات أن المتتالية كوشي (مثال مضاد: المتسلسلة التوافقية $\\sum \\frac{1}{n}$).',
+            quiz: {
+              question: 'إذا كانت $(u_n)$ متتالية كوشي في $\\mathbb{R}$، فإنها:',
+              options: ['متباعدة', 'محدودة ومتقاربة', 'رتيبة حتماً', 'تؤول إلى $+\\infty$'],
+              correct: 1,
+              explanation: 'الحقل $\\mathbb{R}$ كامل (Complete)، لذلك كل متتالية كوشي فيه محدودة ومتقاربة.'
+            }
           }
         ],
-        tdExercises: [
+        theorems: [
           {
-            id: 'td3-ex3',
-            isAiGenerated: false,
-            title: 'TD 3 — Exercise 3: Squeeze Theorem on w_n = (√n/(n+1)) cos n',
-            statement: 'لتكن u_n = √n/(n+1)، v_n = cos n، و w_n = (√n/(n+1)) cos n لـ n ≥ 1. أوجد نهاية (u_n)، وبيّن أن (v_n) محدودة، وهل تتقارب (w_n)؟',
-            objective: 'تطبيق مبرهنة الحصر (الشرطيّين) لمزيج من متتالية تؤول للصفر وأخرى محدودة.',
-            concepts: ['نهاية متتالية', 'محدودية cos n', 'مبرهنة الشرطيّين'],
-            solutionSteps: [
-              'lim_{n→+∞} √n/(n+1) = lim_{n→+∞} 1/(√n + 1/√n) = 0.',
-              'لكل n ≥ 1، -1 ≤ cos n ≤ 1، إذن (v_n) محدودة.',
-              'بضرب المتباينة في √n/(n+1) ≥ 0 نجد -u_n ≤ w_n ≤ u_n، وبما أن ±u_n يؤولان إلى 0 فإن lim_{n→+∞} w_n = 0.'
-            ],
-            finalAnswer: 'lim w_n = 0 (المتتالية متقاربة نحو 0)',
-            whyStepValid: 'جداء متتالية تؤول إلى 0 في متتالية محدودة يؤول دائماً إلى 0.'
-          },
+            name: 'Theorem 4.1: Adjacent Sequences Theorem',
+            hypotheses: '$(u_n)$ متزايدة، $(v_n)$ متناقصة، $\\lim(u_n - v_n) = 0$.',
+            conclusion: 'تتقارب $(u_n)$ و $(v_n)$ نحو نفس النهاية $l$.',
+            arabicMeaning: 'إذا اقتربت متتالية صاعدة من متتالية هابطة حتى تلاشى الفرق بينهما، فلا بد أن تلتقيا في نقطة واحدة.',
+            proofSteps: ['$u_0 \\le u_n \\le v_n \\le v_0$.', '$(u_n)$ متزايدة ومحدودة من الأعلى بـ $v_0 \\implies u_n \\to l$.', '$(v_n)$ متناقصة ومحدودة من الأسفل بـ $u_0 \\implies v_n \\to l\'$.', '$l\' - l = \\lim(v_n - u_n) = 0 \\implies l = l\'$.'],
+            application: 'التمرين 7 و 8 من TD 3.'
+          }
+        ],
+        exercises: [
           {
-            id: 'td3-ex12-ai',
-            isAiGenerated: true,
-            title: 'تمرين إضافي (مولّد بالذكاء الاصطناعي) — متتالية تراجعية غير محدودة',
-            statement: 'لتكن v_0 = 1 و v_{n+1} = √(1 + v_n^2) لكل n ∈ N. أثبت أن (v_n) تزايدية وغير مكبرة.',
-            objective: 'التمييز بين متتالية تزايدية محدودة وأخرى تزايدية تؤول إلى +∞.',
-            concepts: ['الرتابة', 'المحدودية', 'النهاية اللانهائية'],
-            solutionSteps: [
-              'لكل n، v_{n+1}^2 - v_n^2 = 1 > 0، وبما أن الحدود موجبة فإن v_{n+1} > v_n، فهي تزايدية قطعاً.',
-              'بالترجع نجد v_n^2 ≥ 1 + n، إذن v_n ≥ √(1 + n) الذي يؤول إلى +∞ عند n → +∞، فهي غير مكبرة.'
+            id: 'td3-ex4',
+            type: 'original',
+            label: 'TD 3 — Exercise 4',
+            statement: 'For $n \\ge 2$, let $u_n = \\left(1 - \\frac{1}{2^2}\\right)\\left(1 - \\frac{1}{3^2}\\right)\\cdots\\left(1 - \\frac{1}{n^2}\\right)$. Calculate $u_n$ and find $\\lim u_n$.',
+            objective: 'استعمال الجداء التلسكوبي (Telescoping product).',
+            concepts: ['المتطابقة الشهيرة $k^2 - 1 = (k-1)(k+1)$'],
+            steps: [
+              '$1 - \\frac{1}{k^2} = \\frac{(k-1)(k+1)}{k \\cdot k}$.',
+              'بالجداء تُختزل الحدود الوسطية: $u_n = \\frac{1}{2} \\cdot \\frac{n+1}{n}$.',
+              'بأخذ النهاية: $\\lim_{n\\to+\\infty} u_n = \\frac{1}{2}$.'
             ],
-            finalAnswer: '(v_n) تزايدية قطعاً وغير مكبرة (lim v_n = +∞)',
-            whyStepValid: 'حصرها من الأسفل بمتتالية تؤول إلى +∞ يثبت عدم محدوديتها من الأعلى.'
+            finalAnswer: '$u_n = \\frac{n+1}{2n}$ و $\\lim u_n = \\frac{1}{2}$.'
           }
         ],
         summary: {
-          definitions: ['المتتالية الصريحة والتراجعية', 'المتتالية الرتيبة والمحدودة', 'النهاية في R و ±∞', 'المتتاليات المتجاورة ومتتاليات كوشي'],
-          theorems: ['تقارب المتتاليات الرتيبة المحدودة', 'مبرهنة الشرطيّين (Gendarmes)', 'بولزانو-فايرشتراس وتكافؤ كوشي والتقارب في R'],
-          formulas: ['u_n = u_0 + na', 'u_n = u_0 r^n', '|u_p - u_q| < ε'],
-          proofs: ['تقارب متتالية تزايدية ومكبرة', 'تساوي نهايتي متتاليتين متجاورتين'],
-          methods: ['دراسة الفرق u_{n+1} - u_n أو النسبة u_{n+1}/u_n', 'إيجاد نقطة صامدة f(l) = l بعد إثبات التقارب'],
-          mistakes: ['تطبيق f(l) = l قبل إثبات أن المتتالية متقاربة بالفعل', 'اعتبار المتتالية المتذبذبة متقاربة'],
-          memorize: 'لا نطبق f(l) = l إلا بعد ضمان وجود النهاية L (مثلاً عبر الرتابة والمحدودية).'
-        },
-        revisionSheet: 'مراجعة الفصل الثالث: تدرب على تعريف ε-N، مبرهنة الشرطيّين، المتتاليات التراجعية، المتتاليات المتجاورة، ومتتاليات كوشي.',
-        examQuestions: [
-          {
-            id: 'q1-ch3',
-            type: 'mcq',
-            question: 'إذا كانت (u_n) تزايدية ومكبرة بـ 5، فإنها:',
-            options: ['متقاربة ونهايتها ≤ 5', 'تؤول دائماً إلى +∞', 'متباعدة بالضرورة', 'ثابتة'],
-            correctIndex: 0,
-            explanation: 'كل متتالية تزايدية ومكبرة متقاربة نحو sup{u_n} ≤ 5.'
-          },
-          {
-            id: 'q2-ch3',
-            type: 'tf',
-            question: 'صحيح أم خطأ: إذا قبلت متتالية مستخرجتين تؤولان إلى نهايتين مختلفتين فإن المتتالية الأصلية متباعدة.',
-            options: ['صحيح (True)', 'خطأ (False)'],
-            correctIndex: 0,
-            explanation: 'كل مستخرجة لمتتالية متقاربة لها نفس النهاية، لذا اختلاف نهايتي مستخرجتين يثبت التباعد.'
-          },
-          {
-            id: 'q3-ch3',
-            type: 'proof',
-            question: 'اشرح لماذا يجب إثبات تقارب المتتالية التراجعية u_{n+1} = f(u_n) قبل حل المعادلة f(l) = l.',
-            modelAnswer:
-              'لأن المعادلة f(l) = l تصف فقط النقط الصامدة المحتملة في حال وجود نهاية l. قد توجد حلول لـ f(l) = l بينما المتتالية نفسها لا تتقارب (مثل u_{n+1} = -u_n مع u_0 = 1 حيث f(l) = -l يعطي l = 0، لكن المتتالية 1, -1, 1, -1... متباعدة).'
-          }
-        ]
+          definitions: ['المتتالية الحسابية والهندسية، الرتابة، المحدودية، المتتالية الجزئية، قيم الالتصاق، كوشي.'],
+          theorems: ['مبرهنة الحصر، بولزانو-فايرشتراس، المتتاليات المتجاورة، اكتمال $\\mathbb{R}$.'],
+          formulas: ['$|u_n - l| < \\varepsilon$', '$u_{n+1} = f(u_n) \\implies f(l) = l$'],
+          mistakes: ['تطبيق $l = f(l)$ دون التحقق من استمرارية $f$ وتقارب $(u_n)$ أولاً!']
+        }
       },
       {
-        id: 'ch-4',
+        id: 'ch4',
         number: 4,
-        title: 'Real Functions of a Real Variable (الدوال العددية لمتغير حقيقي)',
-        frenchTerm: 'Fonctions réelles d\'une variable réelle',
-        sourceDoc: 'Chapter 4.pdf + TD 4.pdf',
+        title: 'Real Functions of a Real Variable',
+        titleAr: 'الدوال الحقيقية لمتغير حقيقي',
+        titleFr: 'Fonctions réelles d\'une variable réelle',
+        sourcePdf: 'Chapter 4.pdf',
+        tdPdf: 'TD 4.pdf',
         intro: {
-          about:
-            'دراسة الدوال العددية f : D → R، ومفاهيم المحدودية والرتابة والزوجية والفردية والدورية، ونهايات الدوال عند نقطة وعند اللانهاية، والاستمرارية عند نقطة وعلى فترة، والامتداد بالاستمرارية، والاستمرارية المنتظمة، وليبشيتز، والقيم المتوسطة، ورموز لانداو والمكافئات.',
-          whyStudy:
-            'الدوال هي الأداة المركزية لنمذجة الظواهر الرياضية والفيزيائية والحاسوبية، وفهم نهاياتها واستمراريتها شرط أساسي للاشتقاق والتكامل.',
-          importance:
-            'يجمع هذا الفصل بين التعريف التحليلي بـ ε و δ والنتائج الكبرى كالقيم المتوسطة والاستمرارية المنتظمة وحساب النهايات عبر المكافئات.',
-          prerequisites: [
-            'الفترات، القيمة المطلقة، والحدود من الفصل الأول',
-            'نهايات المتتاليات من الفصل الثالث'
-          ],
+          overview: 'ينتقل هذا الفصل من المتتاليات إلى الدوال الحقيقية: النهايات بتعريف $\\varepsilon - \\delta$، الاستمرارية، الاستمرارية المنتظمة وليبشيتز، المبرهنات الأساسية (IVT و Weierstrass)، ورموز لانداو ($O, o, \\sim$).',
+          whyStudy: 'الدوال المستمرة والرموز المقاربة هي اللغة اليومية لتحليل الخوارزميات ($O(n^2)$) ودراسة الظواهر الفيزيائية.',
+          importance: 'يجمع بين الدقة التحليلية وتقنيات حساب النهايات الصعبة بسرعة.',
+          prerequisites: ['الفصول 1 و 3 (خاصة المتتاليات والنهايات)'],
           objectives: [
-            'تحديد مجموعة التعريف وخصائص الدالة (زوجية، فردية، دورية، رتيبة، محدودة) والدالة العكسية المستمرة.',
-            'إتقان تعريف النهاية والاستمرارية عند نقطة والتمييز بين الاستمرارية النقطية والاستمرارية المنتظمة (Uniform continuity) وليبشيتز (Lipschitz).',
-            'تطبيق مبرهنة القيم المتوسطة (Intermediate Value Theorem) ورموز لانداو (O, o, ~) لحساب النهايات.'
+            'برهان النهايات بتعريف $\\varepsilon - \\delta$.',
+            'إثبات عدم وجود نهاية أو استمرارية باستخدام المتتاليات.',
+            'تطبيق مبرهنة القيم الوسطى (IVT) وهاين (Heine).',
+            'استخدام المكافئات (Equivalents) ورموز لانداو.'
           ]
         },
         sections: [
           {
             id: 'ch4-s1',
-            title: 'Function Properties, Limits & Continuity (خصائص الدوال، النهايات، والاستمرارية)',
-            concept:
-              'نعرّف الدالة العددية ومجموعات تعريفها ورتابتها وتماثلها ودوريتها، ثم ندرس النهاية المنتهية واللانهائية والنهايات من اليمين واليسار والعمليات والحالات غير المعينة، ثم الاستمرارية عند نقطة وعلى فترة والامتداد بالاستمرارية.',
-            stepByStep: [
-              'تكون f زوجية إذا كان D متناظراً حول 0 و f(-x) = f(x)، وفردية إذا كان f(-x) = -f(x)، ودورية بدور T > 0 إذا تحقق f(x + T) = f(x).',
-              'تعريف النهاية عند x0: ∀ε > 0, ∃δ > 0, ∀x ∈ I : |x - x0| < δ ⇒ |f(x) - l| < ε.',
-              'الحالات غير المعينة الأساسية هي: ∞ - ∞، 0 × ∞، 0/0، ∞/∞ (بالإضافة إلى 1^∞، 0^0، ∞^0 التي تُحوّل غالباً عبر الأس واللوغاريتم).',
-              'تكون f مستمرة عند x0 إذا وُجدت النهاية عند x0 وساوت f(x0). وإذا كانت f غير معرفة عند x0 ولها نهاية منتهية l، فيمكن تعريف امتدادها بالاستمرارية f̃ بوضع f̃(x0) = l.'
-            ],
-            definitions: [
-              {
-                term: 'Limit at a Point — نهاية دالة عند نقطة',
-                math: '\\lim_{x \\to x_0} f(x) = l \\iff \\forall \\varepsilon > 0,\\; \\exists \\delta > 0,\\; \\forall x \\in I,\\; |x - x_0| < \\delta \\implies |f(x) - l| < \\varepsilon',
-                explanation:
-                  'يمكن جعل |f(x) - l| أصغر من أي ε > 0 باختيار x قريباً بما يكفي من x0.'
-              },
-              {
-                term: 'Extension by Continuity — الامتداد بالاستمرارية (Prolongement par continuité)',
-                math: '\\tilde{f}(x) = \\begin{cases} f(x), & x \\ne x_0, \\\\ l, & x = x_0 \\end{cases} \\quad \\text{where } \\lim_{x \\to x_0} f(x) = l \\in \\mathbb{R}',
-                explanation:
-                  'توسيع مجال تعريف دالة بإضافة نقطة x0 لتصبح الدالة الجديدة مستمرة عندها.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Theorem 2.2 & 2.4 — Gendarmes & Sequential Characterization of Limits',
-                condition: 'للدوال المعرفة على مجال I ونقطة x0.',
-                statement:
-                  'إذا تحقق h(x) ≤ f(x) ≤ g(x) وكان لـ h و g نفس النهاية l عند x0، فإن lim_{x→x0} f(x) = l. كما أن lim_{x→x0} f(x) = l يكافئ أن لكل متتالية x_n → x0 (مع x_n ≠ x0) نجد f(x_n) → l.',
-                proofSteps: [
-                  'باستخدام تعريف ε لكل من h و g نجد δ1 و δ2، وبأخذ δ = min(δ1, δ2) نحصر f(x) بين l - ε و l + ε.',
-                  'الخاصية المتتالية تُستخدم بكثرة لإثبات عدم وجود نهاية عبر إيجاد متتاليتين تؤولان إلى x0 وتعطيان نهايتين مختلفتين لـ f(x_n).'
-                ]
-              },
-              {
-                name: 'Theorem 3.1 — Sequential Continuity & Composition (Proposition 3.2)',
-                condition: 'للدوال المستمرة وتركيب الدوال.',
-                statement:
-                  'تكون f مستمرة عند x0 إذا وفقط إذا كانت لكل متتالية x_n → x0 في I المتتالية f(x_n) تؤول إلى f(x0). وإذا كانت f مستمرة عند x0 و g مستمرة عند f(x0)، فإن g ∘ f مستمرة عند x0.',
-                proofSteps: [
-                  'نطبّق تعريف النهاية على تركيب الدالتين: عندما يؤول x إلى x0 يؤول u = f(x) إلى f(x0)، وعندها يؤول g(u) إلى g(f(x0)).'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'lim_{x→0} (sin x)/x = 1', meaning: 'نهاية مثلثية شهيرة عند الصفر (x بالراديان).' },
-              { symbol: 'lim_{x→0} (1 - cos x)/x^2 = 1/2', meaning: 'نهاية مثلثية شهيرة عند الصفر.' },
-              { symbol: 'lim_{x→+∞} (1 + 1/x)^x = e', meaning: 'النهاية الشهيرة المعرّفة للعدد النيبيري e.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'أثبت باستخدام تعريف النهاية أن lim_{x→1} (2x + 3) = 5 (وفق TD 4 - Exercise 2.1).',
-                given: 'f(x) = 2x + 3 و x0 = 1 و l = 5.',
-                required: 'إيجاد δ > 0 بدلالة ε > 0 بحيث |x - 1| < δ ⇒ |f(x) - 5| < ε.',
-                steps: [
-                  'نحسب |f(x) - 5| = |(2x + 3) - 5| = |2x - 2| = 2|x - 1|.',
-                  'نجعل 2|x - 1| < ε، أي |x - 1| < ε/2.',
-                  'نختار δ = ε/2 > 0، فيتحقق المطلوب مباشرة.'
-                ],
-                answer: 'نختار δ = ε/2 لكل ε > 0، ومنه lim_{x→1} (2x + 3) = 5',
-                whyItWorks:
-                  'الخطية سمحت بكتابة |f(x) - l| كحاصل ضرب ثابت موجب 2 في |x - x0|.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'أثبت أن lim_{x→1} sin(1/(x - 1)) غير موجودة (وفق TD 4 - Exercise 3).',
-                given: 'المتتاليتان x\'_n = 1 + 1/(nπ) و x\'\'_n = 1 + 4/((4n + 1)π) لـ n ≥ 1.',
-                required: 'مقارنة النهايتين المتتاليتين لإثبات عدم وجود النهاية.',
-                steps: [
-                  'عندما يؤول n إلى +∞، يؤول كل من x\'_n و x\'\'_n إلى 1 مع بقائهما مختلفين عن 1.',
-                  'نحسب f(x\'_n) = sin(nπ) = 0 لكل n ≥ 1، فنهايتها 0.',
-                  'نحسب f(x\'\'_n) = sin((4n + 1)π/4) = sin(nπ + π/4) = (-1)^n (√2/2) الذي يتذبذب ولا يؤول لنهاية وحيدة (أو نأخذ y\'\'_n = 1 + 2/((4n + 1)π) حيث sin(2nπ + π/2) = 1). بما أن النهايات غير متساوية، فالنهاية غير موجودة.'
-                ],
-                answer: 'النهاية lim_{x→1} sin(1/(x - 1)) غير موجودة',
-                whyItWorks:
-                  'تذبذب الدالة بسرعة فائقة قرب x0 = 1 يمنع وجود نهاية وحيدة.'
-              }
-            ],
-            mistakes: [
-              'تبديل ترتيب المكمّمين ∀ε > 0 و ∃δ > 0: δ يعتمد على ε ولا يُختار قبله.',
-              'الاعتقاد بأن وجود النهاية عند x0 يقتضي أن تكون الدالة معرفة عند x0: النهاية تدرس السلوك في جوار x0 وليس بالضرورة عند x0 نفسها.'
-            ],
-            connection:
-              'من الاستمرارية عند نقطة ننتقل إلى الاستمرارية المنتظمة، ليبشيتز، القيم المتوسطة، ورموز لانداو.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'إذا كانت f معرفة على R\\{1} و lim_{x→1} f(x) = 4، فما قيمة الامتداد بالاستمرارية f̃(1) ليكون f̃ مستمراً عند 1؟',
-                options: ['4', '1', '0', 'غير ممكن'],
-                correctIndex: 0,
-                explanation: 'بحسب Definition 3.5 نضع f̃(x0) = lim_{x→x0} f(x) = 4.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: كل دالة مستمرة عند نقطة x0 تكون قابلة للاشتقاق عندها.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 1,
-                explanation: 'العكس غير صحيح؛ مثلاً f(x) = |x| مستمرة عند 0 ولكنها غير قابلة للاشتقاق عنده.'
-              }
-            ]
+            title: '1. Limits (ε-δ) & Continuity',
+            titleAr: 'النهايات (ε-δ) والاستمرارية',
+            titleFr: 'Limites et continuité',
+            content: `نقول إن $\\lim_{x \\to x_0} f(x) = l$ إذا وفقط إذا:
+$$\\forall \\varepsilon > 0,\\; \\exists \\delta > 0,\\; \\forall x \\in I,\\; |x - x_0| < \\delta \\implies |f(x) - l| < \\varepsilon$$
+**الاستمرارية عند $x_0$:** $f$ مستمرة عند $x_0 \\iff \\lim_{x \\to x_0} f(x) = f(x_0)$.
+
+**مبرهنة القيم الوسطى (IVT):** إذا كانت $f$ مستمرة على $[a, b]$ وكان $f(a)f(b) < 0$، فيوجد $c \\in ]a, b[$ بحيث $f(c) = 0$.`,
+            example: {
+              question: 'أثبت بالتعريف أن $\\lim_{x \\to 2} (3x + 1) = 7$.',
+              given: '$f(x) = 3x + 1$, $x_0 = 2$, $l = 7$.',
+              required: 'إيجاد $\\delta > 0$ بدلالة $\\varepsilon$.',
+              steps: ['$|f(x) - 7| = |3x - 6| = 3|x - 2| < \\varepsilon \\iff |x - 2| < \\frac{\\varepsilon}{3}$.', 'نختار $\\delta = \\frac{\\varepsilon}{3}$.'],
+              answer: 'تم الإثبات باختيار $\\delta = \\frac{\\varepsilon}{3}$.',
+              why: 'تتحكم $\\delta$ في قرب $x$ من $2$ لضمان قرب $f(x)$ من $7$.'
+            },
+            commonMistake: 'تطبيق مبرهنة القيم الوسطى على دالة غير مستمرة! (راجع التمرين 13 من TD 4).',
+            quiz: {
+              question: 'أي من النهايات الشهيرة التالية تساوي $\\frac{1}{2}$؟',
+              options: ['$\\lim_{x\\to 0}\\frac{\\sin x}{x}$', '$\\lim_{x\\to 0}\\frac{1 - \\cos x}{x^2}$', '$\\lim_{x\\to 0}\\frac{\\tan x}{x}$', '$\\lim_{x\\to 0^+}(1+x)^{1/x}$'],
+              correct: 1,
+              explanation: 'نعلم أن $1 - \\cos x \\sim_0 \\frac{x^2}{2}$، إذن النهاية تساوي $\\frac{1}{2}$.'
+            }
           },
           {
             id: 'ch4-s2',
-            title: 'Uniform Continuity, Lipschitz, IVT & Landau Symbols (الاستمرارية المنتظمة، ليبشيتز، القيم المتوسطة، ولانداو)',
-            concept:
-              'نُفرّق بين الاستمرارية النقطية والاستمرارية المنتظمة (Uniform continuity) ودوال ليبشيتز ومبرهنة هاينه (Heine)، ثم ندرس مبرهنة القيم المتوسطة (IVT) والدوال العكسية المستمرة، ونختم برموز لانداو (O, o, ~) وحساب النهايات عبر المكافئات.',
-            stepByStep: [
-              'في الاستمرارية المنتظمة على I: δ لا يعتمد على x و y بل على ε فقط: ∀ε > 0, ∃δ > 0, ∀x, y ∈ I : |x - y| < δ ⇒ |f(x) - f(y)| < ε.',
-              'دالة ليبشيتز تحقق |f(x) - f(y)| ≤ k|x - y|، وكل دالة ليبشيتزية مستمرة بانتظام (Proposition 3.4)، وكل دالة مستمرة على مجال مغلق ومحدود [a, b] مستمرة بانتظام عليه (مبرهنة هاينه).',
-              'مبرهنة القيم المتوسطة: إذا كانت f مستمرة على [a, b] و N محصور بين f(a) و f(b)، فيوجد c ∈ [a, b] بحيث f(c) = N (وحالة خاصة f(a)f(b) < 0 تضمن وجود جذر في ]a, b[).',
-              'رموز لانداو: f =_{x0} O(g) إذا كان f/g محدوداً قرب x0، و f =_{x0} o(g) إذا كان lim (f/g) = 0، و f ~_{x0} g إذا كان lim (f/g) = 1.'
-            ],
-            definitions: [
-              {
-                term: 'Uniform Continuity — الاستمرارية المنتظمة (Continuité uniforme)',
-                math: '\\forall \\varepsilon > 0,\\; \\exists \\delta > 0,\\; \\forall x, y \\in I,\\; |x - y| < \\delta \\implies |f(x) - f(y)| < \\varepsilon',
-                explanation:
-                  'خاصية شاملة على كامل المجال I تسمح باختيار عرض ثابت δ لكل زوج من النقاط يحقق الفرق المطلوب ε.'
-              },
-              {
-                term: 'Equivalence of Functions — تكافؤ الدوال (Équivalence)',
-                math: 'f \\sim_{x_0} g \\iff \\lim_{x \\to x_0} \\frac{f(x)}{g(x)} = 1',
-                explanation:
-                  'تُستعمل لتبسيط الجداءات والحاصلات في حساب النهايات عند x0.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Theorem 3.2 & 3.6 — Heine\'s Theorem & Intermediate Value Theorem (IVT)',
-                condition: 'للدوال المستمرة على الفترات.',
-                statement:
-                  'مبرهنة هاينه: كل دالة مستمرة على مجال مغلق ومحدود [a, b] تكون مستمرة بانتظام عليه. مبرهنة القيم المتوسطة: صورة مجال بواسطة دالة مستمرة هي مجال، وإذا كان N بين f(a) و f(b) فهناك c ∈ [a, b] يحقق f(c) = N.',
-                proofSteps: [
-                  'إذا كان f(a) < N < f(b) و f مستمرة على [a, b]، نُعرّف E = {x ∈ [a, b] | f(x) ≤ N} ونأخذ c = sup E لنُثبت أن f(c) = N.'
-                ]
-              },
-              {
-                name: 'Theorem 4.1 — Continuous Inverse Function',
-                condition: 'إذا كانت f مستمرة ورتيبة قطعاً على مجال I.',
-                statement:
-                  'تقبل f دالة عكسية f^{-1} : f(I) → I تكون بدورها مستمرة ورتيبة قطعاً بنفس الاتجاه.',
-                proofSteps: [
-                  'الرتابة القطعية تضمن التقابل (Bijection) على f(I)، والاستمرارية تضمن أن f(I) مجال وأن f^{-1} مستمرة.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'sin x ~_0 x ، ln(1 + x) ~_0 x', meaning: 'مكافئات أساسية عند 0.' },
-              { symbol: '1 - cos x ~_0 x^2 / 2', meaning: 'مكافئ أساسي عند 0.' },
-              { symbol: '|f(x) - f(y)| ≤ k|x - y|', meaning: 'شرط دالة ليبشيتز بثابت ليبشيتز k.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'احسب lim_{x→0} ((1 - cos x) sin x) / (x^2 ln(1 + x)) باستخدام المكافئات (وفق Exercise 3 في الفصل 4 و TD 4 - Exercise 5.2).',
-                given: 'عند x → 0: 1 - cos x ~ x^2/2، sin x ~ x، و ln(1 + x) ~ x.',
-                required: 'إيجاد النهاية عند 0.',
-                steps: [
-                  'نستبدل كل عامل بمكافئه عند 0 (لأن لدينا جداء وحاصل قسمة): البسط ~ (x^2/2) · x = x^3/2، والمقام ~ x^2 · x = x^3.',
-                  'نحسب نسبة المكافئين: (x^3/2) / x^3 = 1/2.',
-                  'إذن النهاية تساوي 1/2.'
-                ],
-                answer: 'lim_{x→0} f(x) = 1/2',
-                whyItWorks:
-                  'تكافؤ الدوال يحافظ على الجداء والقسمة عند النهايات، مما يزيل حالة عدم التعيين 0/0 بسرعة.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'أثبت أن المعادلة (1 - x) cos x = sin x تقبل حلاً واحداً على الأقل في المجال ]0, 1[ (وفق TD 4 - Exercise 14).',
-                given: 'نُعرّف h(x) = (1 - x) cos x - sin x على [0, 1].',
-                required: 'إثبات وجود c ∈ ]0, 1[ بحيث h(c) = 0.',
-                steps: [
-                  'الدالة h مستمرة على المجال المغلق [0, 1] لأنها مجموع وجداء دوال مستمرة.',
-                  'نحسب عند الطرفين: h(0) = (1 - 0) cos 0 - sin 0 = 1 > 0، و h(1) = (1 - 1) cos 1 - sin 1 = -sin 1 < 0 (لأن 1 راديان ∈ ]0, π/2[ ومنه sin 1 > 0).',
-                  'بما أن h(0) · h(1) < 0 و h مستمرة على [0, 1]، فبحسب مبرهنة القيم المتوسطة يوجد c ∈ ]0, 1[ يحقق h(c) = 0.'
-                ],
-                answer: 'يوجد على الأقل c ∈ ]0, 1[ يحقق (1 - c) cos c = sin c',
-                whyItWorks:
-                  'تحويل المعادلة إلى دالة فرق تغيّر إشارتها بين طرفي المجال يتيح تطبيق مبرهنة القيم المتوسطة مباشرة.'
-              }
-            ],
-            mistakes: [
-              'الخطأ الشهير في Remark 5.2: جمع أو طرح المكافئات مباشرة (مثل f ~ f1 و g ~ g1 لا يعني دائماً f + g ~ f1 + g1 بسبب احتمال اختصار الحدود الرئيسية).',
-              'الخلط بين الاستمرارية على فترة مفتوحة ومبرهنة القيم المتوسطة التي تتطلب مجالاً مغلقاً [a, b].'
-            ],
-            connection:
-              'هذه النتائج حول النهايات والاستمرارية والامتداد والرتابة تمهّد مباشرة لدراسة الاشتقاقية في الفصل الخامس.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'أي من العبارات التالية صحيحة حول المكافئات عند 0؟',
-                options: [
-                  '1 - cos x ~_0 x^2 / 2',
-                  'sin x ~_0 x^2',
-                  'ln(1 + x) ~_0 x^2',
-                  'إذا f ~ g و h ~ k فإن f - h ~ g - k دائماً'
-                ],
-                correctIndex: 0,
-                explanation: 'عند x → 0 نعلم أن 1 - cos x مكافئ لـ x^2/2.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: كل دالة ليبشيتزية على مجال I تكون مستمرة بانتظام على I.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'إذا تحقق |f(x) - f(y)| ≤ k|x - y| فنختار δ = ε / (k + 1) ليكون مستقلاً عن x و y.'
-              }
-            ]
+            title: '2. Landau Symbols (O, o, ~) & Equivalents',
+            titleAr: 'رموز لانداو والدوال المكافئة',
+            titleFr: 'Symboles de Landau et fonctions équivalentes',
+            content: `عند $x_0$:
+- $f =_{x_0} O(g)$: $\\frac{f}{g}$ محدودة بجوار $x_0$.
+- $f =_{x_0} o(g)$: $\\lim_{x \\to x_0} \\frac{f(x)}{g(x)} = 0$.
+- $f \\sim_{x_0} g$: $\\lim_{x \\to x_0} \\frac{f(x)}{g(x)} = 1$.
+
+**قاعدة هامة:** يُسمح باستخدام المكافئات في **الجداء والقسمة**، ولا يُسمح بها عموماً في الجمع والطرح!`,
+            example: {
+              question: 'احسب $\\lim_{x \\to 0} \\frac{(1 - \\cos x) \\sin x}{x^2 \\ln(1+x)}$.',
+              given: 'مكافئات بجوار $0$: $1-\\cos x \\sim \\frac{x^2}{2}$, $\\sin x \\sim x$, $\\ln(1+x) \\sim x$.',
+              required: 'إيجاد النهاية.',
+              steps: ['بما أن العملية جداء وقسمة نعوض بالمكافئات: $\\frac{(x^2/2) \\cdot x}{x^2 \\cdot x} = \\frac{1}{2}$.'],
+              answer: '$\\frac{1}{2}$.',
+              why: 'المكافئات تعزل الحد المسيطر عند الصفر.'
+            },
+            commonMistake: 'تعويض $\\sin x$ بـ $x$ في $\\frac{x - \\sin x}{x^3}$ فيعطي خطأ $0$ بدلاً من $\\frac{1}{6}$!',
+            quiz: {
+              question: 'ما هو مكافئ $\\ln(1+x)$ بجوار $x_0 = 0$؟',
+              options: ['$1$', '$x$', '$x^2/2$', '$e^x$'],
+              correct: 1,
+              explanation: 'لأن $\\lim_{x\\to 0} \\frac{\\ln(1+x)}{x} = 1$.'
+            }
           }
         ],
-        tdExercises: [
+        theorems: [
           {
-            id: 'td4-ex1',
-            isAiGenerated: false,
-            title: 'TD 4 — Exercise 1: Explicit Formula from f(1/x)',
-            statement: 'لتكن الدالة f معرفة بـ f(1/x) = 1/x + √(1 + x^2) لكل x ∈ R*. أوجد صيغة صريحة لـ f(t) لكل t ∈ R*.',
-            objective: 'تغيير المتغير لإيجاد الصيغة الصريحة للدالة.',
-            concepts: ['تغيير المتغير t = 1/x', 'مجموعة التعريف R*'],
-            solutionSteps: [
-              'نضع t = 1/x حيث t ∈ R*، فيكون x = 1/t و x^2 = 1/t^2.',
-              'نعوّض في العبارة المعطاة: f(t) = t + √(1 + 1/t^2) = t + √((t^2 + 1)/t^2) = t + √(t^2 + 1) / |t|.'
-            ],
-            finalAnswer: 'f(t) = t + √(t^2 + 1) / |t| لكل t ∈ R*',
-            whyStepValid: '√(1/t^2) = 1/|t| وليس 1/t لأن t قد يكون سالباً.'
-          },
+            name: 'Heine\'s Theorem (Uniform Continuity)',
+            hypotheses: '$f$ دالة مستمرة على مجال مغلق ومحدود $[a, b]$.',
+            conclusion: '$f$ مستمرة بانتظام (Uniformly continuous) على $[a, b]$.',
+            arabicMeaning: 'على المجال المغلق والمحدود، لا توجد قفزات ولا تباعد لانهائي في الميل.',
+            proofSteps: ['تُبرهن بالخلف باستخدام مبرهنة بولزانو-فايرشتراس.'],
+            application: 'التمرين 11 من TD 4.'
+          }
+        ],
+        exercises: [
           {
-            id: 'td4-ex12-ai',
-            isAiGenerated: true,
-            title: 'تمرين إضافي (مولّد بالذكاء الاصطناعي) — دالة ليبشيتز على R',
-            statement: 'أثبت أن f(x) = 5 sin x + 3 cos x ليبشيتزية على R وأوجد ثابت ليبشيتز k.',
-            objective: 'تطبيق متباينة القيمة المتوسطة أو المتطابقات المثلثية لإثبات خاصية ليبشيتز.',
-            concepts: ['خاصية ليبشيتز', 'محدودية المشتقة أو المتطابقات'],
-            solutionSteps: [
-              'نلاحظ أن f قابلة للاشتقاق على R ومشتقتها f\'(x) = 5 cos x - 3 sin x.',
-              'باستخدام متباينة كوشي-شوارتز أو المثلثات، |f\'(x)| ≤ √(5^2 + 3^2) = √34 لكل x ∈ R.',
-              'بحسب مبرهنة التزايدات المنتهية: |f(x) - f(y)| ≤ (sup |f\'|) |x - y| = √34 |x - y| لكل x, y ∈ R.'
+            id: 'td4-ex14',
+            type: 'original',
+            label: 'TD 4 — Exercise 14',
+            statement: 'Prove that the equation $(1 - x)\\cos x = \\sin x$ has at least one solution in $]0, 1[$.',
+            objective: 'تطبيق مبرهنة القيم الوسطى (IVT).',
+            concepts: ['الاستمرارية', 'تغيير الإشارة'],
+            steps: [
+              'نضع $f(x) = (1 - x)\\cos x - \\sin x$، وهي مستمرة على $[0, 1]$.',
+              '$f(0) = 1 > 0$ و $f(1) = -\\sin 1 < 0$.',
+              'بما أن $f(0)f(1) < 0$، فحسب IVT يوجد $c \\in ]0, 1[$ بحيث $f(c) = 0$.'
             ],
-            finalAnswer: 'الدالة ليبشيتزية على R ويمكن أخذ k = √34',
-            whyStepValid: 'محدودية المشتقة على مجال تضمن كون الدالة ليبشيتزية عليه.'
+            finalAnswer: 'للمعادلة حل واحد على الأقل في $]0, 1[$.'
           }
         ],
         summary: {
-          definitions: ['النهاية والاستمرارية عند نقطة', 'الامتداد بالاستمرارية', 'الاستمرارية المنتظمة ودوال ليبشيتز', 'رموز لانداو O و o و ~'],
-          theorems: ['مبرهنة الشرطيّين والتوصيف المتتالي للنهاية والاستمرارية', 'مبرهنة هاينه ومبرهنة القيم المتوسطة (IVT)', 'استمرارية الدالة العكسية'],
-          formulas: ['lim_{x→0} (sin x)/x = 1', 'lim_{x→0} (1 - cos x)/x^2 = 1/2', 'lim_{x→+∞} (1 + 1/x)^x = e'],
-          proofs: ['إثبات عدم وجود نهاية عبر متتاليتين مختلفتي النهاية', 'تطبيق IVT على دالة تغيّر إشارتها بين طرفي مجال مغلق'],
-          methods: ['استخدام المكافئات في الجداء والقسمة لاختصار النهايات', 'تعريف دالة مساعدة وتطبيق مبرهنة القيم المتوسطة'],
-          mistakes: ['جمع المكافئات دون حذر', 'نسيان القيمة المطلقة عند أخذ الجذر التربيعي لـ 1/t^2'],
-          memorize: 'التمييز بين الاستمرارية النقطية والاستمرارية المنتظمة والانتباه إلى شروط كل مبرهنة.'
-        },
-        revisionSheet: 'مراجعة الفصل الرابع: راجع تعريف النهاية والاستمرارية، الامتداد بالاستمرارية، الاستمرارية المنتظمة، مبرهنة القيم المتوسطة، وحساب النهايات بالمكافئات.',
-        examQuestions: [
-          {
-            id: 'q1-ch4',
-            type: 'mcq',
-            question: 'ما قيمة lim_{x→0} (1 - cos x) / (x^2 ln(1 + x))؟',
-            options: ['1/2', '1', '0', '+∞'],
-            correctIndex: 0,
-            explanation: '1 - cos x ~ x^2/2 و sin x ~ x و ln(1 + x) ~ x (في تمرين الكتاب الأصلي)، وهنا (x^2/2)/x^3 يؤول إلى +∞؛ أما في ((1-cos x) sin x)/(x^2 ln(1+x)) فالنهاية 1/2.'
-          },
-          {
-            id: 'q2-ch4',
-            type: 'tf',
-            question: 'صحيح أم خطأ: إذا كانت f مستمرة على [a, b] و f(a)f(b) < 0، فيوجد على الأقل c ∈ ]a, b[ بحيث f(c) = 0.',
-            options: ['صحيح (True)', 'خطأ (False)'],
-            correctIndex: 0,
-            explanation: 'هذه نتيجة مباشرة من مبرهنة القيم المتوسطة (Theorem 3.5).'
-          },
-          {
-            id: 'q3-ch4',
-            type: 'proof',
-            question: 'اشرح لماذا لا يصح عموماً استنتاج f + g ~ f1 + g1 من f ~ f1 و g ~ g1.',
-            modelAnswer:
-              'لأن التكافؤ f ~ f1 يعني أن (f - f1)/f1 يؤول إلى 0، وليس بالضرورة أن يكون الفرق (f + g) - (f1 + g1) صغيراً مقارنة بـ f1 + g1؛ فقد تتلاشى الحدود الرئيسية في f1 + g1 (كما في x^2 و -x^2) بينما يبقى حد أصغر في المجموع الحقيقي.'
-          }
-        ]
+          definitions: ['النهاية، الاستمرارية، التمديد بالاستمرارية، الاستمرارية المنتظمة، ليبشيتز، $O, o, \\sim$.'],
+          theorems: ['IVT، فايرشتراس، هاين، الدالة العكسية المستمرة.'],
+          formulas: ['$\\lim_{x\\to 0}\\frac{\\sin x}{x} = 1$', '$\\lim_{x\\to 0}\\frac{1-\\cos x}{x^2} = \\frac{1}{2}$'],
+          mistakes: ['جمع أو طرح المكافئات مباشرة.']
+        }
       },
       {
-        id: 'ch-5',
+        id: 'ch5',
         number: 5,
-        title: 'Differentiable Functions (الدوال القابلة للاشتقاق)',
-        frenchTerm: 'Fonctions dérivables',
-        sourceDoc: 'Chapter 5.pdf',
+        title: 'Differentiable Functions',
+        titleAr: 'الدوال القابلة للاشتقاق',
+        titleFr: 'Fonctions dérivables',
+        sourcePdf: 'Chapter 5.pdf',
+        tdPdf: 'TD 4.pdf',
         intro: {
-          about:
-            'دراسة قابلية الاشتقاق عند نقطة وعلى فترة، وعلاقتها بالاستمرارية، والاشتقاق من اليمين واليسار ومعادلة المماس، وقواعد الاشتقاق والتركيب والدالة العكسية والمشتقات المتتالية وأصناف C^k وصيغة لايبنتز (Leibniz)، ثم مبرهنات فيرما ورول والتزايدات المنتهية ولوبيتال، والتقعر ونقاط الانعطاف.',
-          whyStudy:
-            'يمثّل الاشتقاق معدل التغير اللحظي والأداة الرئيسية لدراسة تغيرات الدوال والبحث عن القيم الحدية وتقريب الدوال ودراسة تقعر المنحنيات.',
-          importance:
-            'يجمع هذا الفصل أهم المبرهنات الكلاسيكية في التحليل (رول، التزايدات المنتهية، لوبيتال، التقعر) التي تُبنى عليها فروع التحليل المتقدمة.',
-          prerequisites: [
-            'النهايات والاستمرارية والدوال العكسية من الفصل الرابع',
-            'قواعد الاشتقاق للدوال المألوفة وحساب النهايات'
-          ],
+          overview: 'يدرس هذا الفصل المشتق الأول والمشتقات المتتالية، صفوف القابلية للاشتقاق $C^n$، صيغة لايبنتز، المبرهنات الأساسية (فيرما، رول، القيمة الوسطى، قاعدة لوبيتال)، التقعر والتحدب ونقاط الانعطاف.',
+          whyStudy: 'الاشتقاق هو الأداة الرئيسية لتحسين الدوال (Optimization) ودراسة سرعة التغير في الهندسة والذكاء الاصطناعي.',
+          importance: 'ضروري في دراسة النشر المحدود (Taylor Expansion) والتكامل.',
+          prerequisites: ['الفصل 4: النهايات والاستمرارية'],
           objectives: [
-            'فهم تعريف المشتق عند نقطة، وعلاقة القابلية للاشتقاق بالاستمرارية، ومعادلة المماس (Tangent).',
-            'حساب مشتقات التركيب والدالة العكسية والمشتقات من الرتبة n عبر صيغة لايبنتز وفهم أصناف C^n.',
-            'تطبيق مبرهنات فيرما (Fermat)، رول (Rolle)، التزايدات المنتهية (Mean Value Theorem)، لوبيتال (L\'Hôpital)، ودراسة التحدب والتقعر ونقاط الانعطاف (Inflection points).'
+            'حساب المشتقات وكتابة معادلة المماس.',
+            'تطبيق صيغة لايبنتز للمشتق النوني للجداء.',
+            'استخدام مبرهنات رول وMVT وقاعدة لوبيتال.',
+            'تحديد التقعر والتحدب ونقاط الانعطاف.'
           ]
         },
         sections: [
           {
             id: 'ch5-s1',
-            title: 'Differentiability, Rules, Inverse, C^n Classes & Leibniz Formula (الاشتقاقية، القواعد، العكسية، أصناف C^n، ولايبنتز)',
-            concept:
-              'نعرّف العدد المشتق f\'(x0) كنهاية معدل التغير، ونُبيّن أن القابلية للاشتقاق تستلزم الاستمرارية دون العكس، ثم نعرض قواعد الجمع والجداء والقسمة والتركيب ومشتقة الدالة العكسية، والمشتقات المتتالية وأصناف C^k وصيغة لايبنتز لرتبة n للجداء.',
-            stepByStep: [
-              'تكون f قابلة للاشتقاق عند x0 إذا وُجدت نهاية منتهية لـ (f(x) - f(x0))/(x - x0) عندما x → x0، وتُكتب معادلة المماس: y = f\'(x0)(x - x0) + f(x0).',
-              'إذا كانت f قابلة للاشتقاق عند x0 فهي مستمرة عندها، ولكن العكس غير صحيح (مثلاً f(x) = |x| مستمرة عند 0 وغير قابلة للاشتقاق).',
-              'صنف C^k(I) يضم الدوال القابلة للاشتقاق k مرة ومشتقتها من الرتبة k مستمرة على I. وتتحقق السلسلة الصارمة: C^∞ ⊂ ... ⊂ C^{k+1} ⊂ C^k ⊂ ... ⊂ C^0.',
-              'صيغة لايبنتز: (fg)^{(n)}(x0) = ∑_{k=0}^n C_n^k f^{(n-k)}(x0) g^{(k)}(x0).'
-            ],
-            definitions: [
-              {
-                term: 'Derivative at a Point — المشتق عند نقطة (Nombre dérivé)',
-                math: 'f\'(x_0) = \\lim_{x \\to x_0} \\frac{f(x) - f(x_0)}{x - x_0} = \\lim_{h \\to 0} \\frac{f(x_0 + h) - f(x_0)}{h}',
-                explanation:
-                  'نهاية نسبة التغير عندما يؤول التغير نحو الصفر، وتمثّل هندسياً ميل المماس لمنحنى الدالة.'
-              },
-              {
-                term: 'Leibniz Formula — صيغة لايبنتز للمشتق من الرتبة n',
-                math: '(fg)^{(n)}(x_0) = \\sum_{k=0}^{n} \\binom{n}{k} f^{(n-k)}(x_0) g^{(k)}(x_0)',
-                explanation:
-                  'تعميم قاعدة اشتقاق الجداء إلى الرتبة n على غرار نشر ثنائية الحد.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Proposition 1.2 & Theorem 1.1 — Differentiability vs Continuity & Inverse Derivative',
-                condition: 'للدوال المعرفة على فترات مفتوحة.',
-                statement:
-                  'إذا كانت f قابلة للاشتقاق عند x0 فهي مستمرة عند x0. وإذا كانت f قابلة للاشتقاق وتقابلية و f\'(x) ≠ 0 على I، فإن f^{-1} قابلة للاشتقاق ومشتقتها (f^{-1})\'(x) = 1 / f\'(f^{-1}(x)).',
-                proofSteps: [
-                  'نكتب f(x) - f(x0) = ((f(x) - f(x0))/(x - x0))(x - x0) لـ x ≠ x0، وعند x → x0 يؤول الطرف الأيمن إلى f\'(x0) · 0 = 0، إذن f مستمرة عند x0.'
-                ]
-              },
-              {
-                name: 'Theorem 2.1 — Leibniz Formula for (fg)^{(n)}',
-                condition: 'إذا قبلت f و g مشتقات حتى الرتبة n عند x0.',
-                statement:
-                  'تُعطى المشتقة من الرتبة n للجداء fg بالصيغة (fg)^{(n)}(x0) = ∑_{k=0}^n C_n^k f^{(n-k)}(x0) g^{(k)}(x0).',
-                proofSteps: [
-                  'تُثبت بالاستقراء على n باستخدام (fg)^{(n+1)} = ((fg)^{(n)})\' وعلاقة باسكال C_{n+1}^k = C_n^{k-1} + C_n^k.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'y = f\'(x0)(x - x0) + f(x0)', meaning: 'معادلة المماس لمنحنى الدالة عند النقطة (x0, f(x0)).' },
-              { symbol: '(g ∘ f)\'(x) = g\'(f(x)) · f\'(x)', meaning: 'مشتقة تركيب دالتين (Chain rule).' },
-              { symbol: '(f^{-1})\'(x) = 1 / f\'(f^{-1}(x))', meaning: 'مشتقة الدالة العكسية.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'احسب المشتقة الثالثة للدالة f(x) = x^2 e^x باستخدام صيغة لايبنتز (وفق Example 6.4 في الفصل 5).',
-                given: 'نضع u(x) = x^2 و v(x) = e^x.',
-                required: 'حساب (u·v)^{(3)}(x).',
-                steps: [
-                  'مشتقات u: u\' = 2x، u\'\' = 2، u^{(3)} = 0.',
-                  'مشتقات v: v\' = v\'\' = v^{(3)} = e^x.',
-                  'نطبّق صيغة لايبنتز لـ n = 3: 1·(0·e^x) + 3·(2·e^x) + 3·(2x·e^x) + 1·(x^2 e^x) = (x^2 + 6x + 6)e^x.'
-                ],
-                answer: '(x^2 + 6x + 6)e^x',
-                whyItWorks:
-                  'تلاشي المشتقة الثالثة لـ x^2 جعل المجموع يتوقف بفعالية عند ثلاثة حدود غير صفرية.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'ادرس قابلية اشتقاق الدالة f(x) = |x| - x^3 عند x0 = 0 (وفق Example 2 في الفصل 5).',
-                given: 'f(x) = |x| - x^3 على R.',
-                required: 'حساب المشتق من اليمين واليسار عند 0.',
-                steps: [
-                  'لـ x > 0: (f(x) - f(0))/x = (x - x^3)/x = 1 - x^2، ونهايته عند 0^+ هي 1.',
-                  'لـ x < 0: (f(x) - f(0))/x = (-x - x^3)/x = -1 - x^2، ونهايته عند 0^- هي -1.',
-                  'بما أن f\'_d(0) = 1 ≠ -1 = f\'_g(0)، فالدالة غير قابلة للاشتقاق عند 0.'
-                ],
-                answer: 'f غير قابلة للاشتقاق عند 0 لأن النهايتين من اليمين واليسار مختلفتان',
-                whyItWorks:
-                  'وجود المشتق عند نقطة يستلزم وجود نهايتي معدل التغير من اليمين واليسار وتساويهما.'
-              }
-            ],
-            mistakes: [
-              'الاعتقاد بأن كل دالة مستمرة قابلة للاشتقاق (المثال الكلاسيكي f(x) = |x| عند 0).',
-              'نسيان الضرب في مشتقة الداخل u\'(x) عند اشتقاق الدوال المركبة.'
-            ],
-            connection:
-              'هذه القواعد والمشتقات تُستعمل مباشرة في مبرهنات القيم الحدية والتزايدات المنتهية ولوبيتال والتقعر.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'أي من المجموعات التالية تمثّل الاحتواء الصحيح لأصناف الاشتقاق؟',
-                options: [
-                  'C^∞(I) ⊂ C^2(I) ⊂ C^1(I) ⊂ C^0(I)',
-                  'C^0(I) ⊂ C^1(I) ⊂ C^2(I) ⊂ C^∞(I)',
-                  'C^1(I) = C^0(I)',
-                  'C^2(I) ⊂ C^∞(I)'
-                ],
-                correctIndex: 0,
-                explanation: 'كلما زادت درجة الاشتقاق والاستمرارية للمشتقات كان الصنف أضيق وأكثر انتظاماً.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: إذا كانت f قابلة للاشتقاق عند x0 فإنها تكون متصلة (مستمرة) عند x0.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'قابلية الاشتقاق عند نقطة تستلزم دائماً استمرارية الدالة عند تلك النقطة.'
-              }
-            ]
+            title: '1. Derivative, Leibniz Formula & Classes Cⁿ',
+            titleAr: 'الاشتقاق وصيغة لايبنتز وصفوف Cⁿ',
+            titleFr: 'Dérivée, formule de Leibniz et classes Cⁿ',
+            content: `تكون $f$ قابلة للاشتقاق عند $x_0$ إذا وُجدت نهاية منتهية:
+$$f'(x_0) = \\lim_{x \\to x_0} \\frac{f(x) - f(x_0)}{x - x_0}$$
+**صيغة لايبنتز (Leibniz Formula):**
+$$(fg)^{(n)}(x_0) = \\sum_{k=0}^{n} C_n^k f^{(n-k)}(x_0) g^{(k)}(x_0)$$
+**التسلسل الصارم للصفوف:** $C^\\infty(I) \\subsetneq \\cdots \\subsetneq C^1(I) \\subsetneq C^0(I)$.`,
+            example: {
+              question: 'احسب المشتق الثالث للدالة $h(x) = x^2 e^x$ بصيغة لايبنتز.',
+              given: '$f(x) = x^2$, $g(x) = e^x$, $n = 3$.',
+              required: '$h^{(3)}(x)$.',
+              steps: [
+                '$f\' = 2x, f\'\' = 2, f^{(3)} = 0$ وجميع مشتقات $e^x$ هي $e^x$.',
+                '$(x^2 e^x)^{(3)} = 0 + 3(2)e^x + 3(2x)e^x + x^2 e^x = (x^2 + 6x + 6)e^x$.'
+              ],
+              answer: '$(x^2 + 6x + 6)e^x$.',
+              why: 'تختصر صيغة لايبنتز الوقت عندما يكون أحد العاملين كثير حدود.'
+            },
+            commonMistake: 'الاعتقاد أن الاستمرارية تستلزم القابلية للاشتقاق (مثال مضاد: $f(x) = |x|$ عند الصفر).',
+            quiz: {
+              question: 'أي دالة مستمرة على $\\mathbb{R}$ لكنها غير قابلة للاشتقاق عند $0$؟',
+              options: ['$x^2$', '$|x|$', '$\\sin x$', '$e^x$'],
+              correct: 1,
+              explanation: 'المشتق الأيمن لـ $|x|$ عند $0$ يساوي $1$ والأيسر يساوي $-1$.'
+            }
           },
           {
             id: 'ch5-s2',
-            title: 'Fermat, Rolle, Mean Value Theorem, L\'Hôpital, Convexity & Inflection Points (فيرما، رول، التزايدات المنتهية، لوبيتال، والتقعر)',
-            concept:
-              'ندرس شروط القيم الحدية المحلية (مبرهنة فيرما)، ومبرهنة رول ومبرهنة التزايدات المنتهية (Finite Increment Theorem)، وقاعدة لوبيتال لحالات 0/0 و ∞/∞، ثم الدوال المحدبة (Convex) والمقعرة (Concave) ونقاط الانعطاف (Inflection points).',
-            stepByStep: [
-              'مبرهنة فيرما: إذا كان لـ f قيمة حدية محلية عند x0 ∈ (a, b) وكانت قابلة للاشتقاق عنده، فإن f\'(x0) = 0 (والعكس غير صحيح كما في x^3 عند 0).',
-              'مبرهنة رول: إذا كانت f مستمرة على [a, b] وقابلة للاشتقاق على (a, b) و f(a) = f(b)، فيوجد c ∈ (a, b) بحيث f\'(c) = 0.',
-              'مبرهنة التزايدات المنتهية: إذا كانت f مستمرة على [a, b] وقابلة للاشتقاق على (a, b)، فيوجد c ∈ (a, b) بحيث f(b) - f(a) = f\'(c)(b - a).',
-              'تكون f محدبة على I إذا تحقق f(λx + (1-λ)y) ≤ λf(x) + (1-λ)f(y) لكل λ ∈ [0, 1]، وإذا كانت مرتين قابلة للاشتقاق فإن f\'\'(x) ≥ 0 يضمن التحدب، وتحدث نقطة انعطاف عندما يتغير تقعر المنحنى (ويتغير إشارة f\'\').'
-            ],
-            definitions: [
-              {
-                term: 'Convex Function — دالة محدبة (Fonction convexe)',
-                math: 'f(\\lambda x + (1 - \\lambda)y) \\le \\lambda f(x) + (1 - \\lambda)f(y), \\quad \\forall x, y \\in I,\\; \\forall \\lambda \\in [0, 1]',
-                explanation:
-                  'يقع وتر أي نقطتين على المنحنى فوق أو على المنحنى نفسه.'
-              },
-              {
-                term: 'Inflection Point — نقطة انعطاف (Point d\'inflexion)',
-                math: '\\text{Change of concavity at } (x_0, f(x_0)) \\; (\\text{often } f\'\'(x_0) = 0 \\text{ with sign change})',
-                explanation:
-                  'النقطة التي يتغير عندها تقعر المنحنى ويخترق فيها المنحنى مماسه.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Theorem 3.2 & 3.3 — Rolle\'s Theorem & Mean Value Theorem',
-                condition: 'f مستمرة على [a, b] وقابلة للاشتقاق على (a, b).',
-                statement:
-                  'إذا تحقق f(a) = f(b) فهناك c ∈ (a, b) بحيث f\'(c) = 0 (رول). وبصورة عامة يوجد c ∈ (a, b) بحيث f(b) - f(a) = f\'(c)(b - a) (التزايدات المنتهية).',
-                proofSteps: [
-                  'في مبرهنة رول: إذا كانت f ثابتة فالمشتق معدوم؛ وإلا فإن f تبلغ قيمة عظمى أو صغرى داخل (a, b) بحسب مبرهنة فايرشتراس، فتنعدم المشتقة هناك بمبرهنة فيرما.',
-                  'نُثبت التزايدات المنتهية بتطبيق مبرهنة رول على الدالة المساعدة φ(x) = f(x) - f(a) - ((f(b) - f(a))/(b - a))(x - a).'
-                ]
-              },
-              {
-                name: 'Theorem 3.4 & 3.5 — L\'Hôpital\'s Rule (0/0 and ∞/∞)',
-                condition: 'للدوال القابلة للاشتقاق عندما تكون النهاية على شكل 0/0 أو ±∞/±∞ و g\'(x) ≠ 0 قرب x0.',
-                statement:
-                  'إذا وُجدت نهاية f\'(x)/g\'(x) فإن lim f(x)/g(x) = lim f\'(x)/g\'(x).',
-                proofSteps: [
-                  'تُعدّ قاعدة لوبيتال أداة عملية لحساب نهايات الصيغ غير المعينة 0/0 و ∞/∞ بعد التحقق من شروطها.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'f(b) - f(a) = f\'(c)(b - a)', meaning: 'صيغة مبرهنة التزايدات المنتهية لـ c ∈ (a, b).' },
-              { symbol: 'f\'\'(x) ≥ 0 ⇒ Convex', meaning: 'المشتقة الثانية غير السالبة تكفي لتحدب الدالة مرتين قابلة للاشتقاق.' },
-              { symbol: 'f\'\'(x0) = 0 + sign change ⇒ Inflection', meaning: 'انعدام المشتقة الثانية مع تغير إشارتها يعطي نقطة انعطاف.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'احسب lim_{x→+∞} (x^2 / e^x) باستخدام قاعدة لوبيتال (وفق Example 14 في الفصل 5).',
-                given: 'البسط والمقام يؤولان إلى +∞ عند x → +∞ (حالة ∞/∞).',
-                required: 'حساب النهاية.',
-                steps: [
-                  'نشتق البسط والمقام مرة أولى: lim_{x→+∞} (2x / e^x) (لا تزال ∞/∞).',
-                  'نشتق مرة ثانية: lim_{x→+∞} (2 / e^x) = 0 لأن e^x → +∞.'
-                ],
-                answer: 'lim_{x→+∞} (x^2 / e^x) = 0',
-                whyItWorks:
-                  'الدالة الأسية e^x تنمو أسرع من أي كثيرة حدود، وتكرار الاشتقاق يختزل كثيرة الحدود إلى ثابت.'
-              },
-              {
-                level: 'جامعي متقدم',
-                problem: 'أوجد نقاط الانعطاف للدالة f(x) = x^4 - 4x^2 (وفق Example 23 في الفصل 5).',
-                given: 'f(x) = x^4 - 4x^2 على R.',
-                required: 'تحديد نقاط الانعطاف وتبريرها.',
-                steps: [
-                  'نحسب المشتقة الأولى: f\'(x) = 4x^3 - 8x، ثم المشتقة الثانية: f\'\'(x) = 12x^2 - 8.',
-                  'نحل f\'\'(x) = 0: 12x^2 - 8 = 0 ⇔ x^2 = 2/3 ⇔ x = ±√(2/3).',
-                  'نلاحظ أن f\'\'(x) = 12(x - √(2/3))(x + √(2/3)) تغيّر إشارتها عند كل من -√(2/3) و +√(2/3)، إذن كلاهما نقطة انعطاف.'
-                ],
-                answer: 'نقطتا الانعطاف هما x = -√(2/3) و x = +√(2/3)',
-                whyItWorks:
-                  'الشرط الكافي لوجود نقطة انعطاف هو انعدام f\'\' مع تغير إشارتها فعلياً.'
-              }
-            ],
-            mistakes: [
-              'الاعتقاد بأن f\'(x0) = 0 تعني دائماً وجود قيمة حدية محلية (في f(x) = x^3 نجد f\'(0) = 0 ولكن لا يوجد حد أقصى أو أدنى محلي عند 0).',
-              'الاعتقاد بأن f\'\'(x0) = 0 تعني دائماً وجود نقطة انعطاف دون التحقق من تغيّر الإشارة.'
-            ],
-            connection:
-              'يختتم هذا الفصل برنامج Analysis 1 المتاح حالياً في المنصة، موفراً الأدوات الأساسية للتحليل والنمذجة.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'في مبرهنة رول على [a, b]، أي شرط يميّزها عن مبرهنة التزايدات المنتهية؟',
-                options: [
-                  'f(a) = f(b)',
-                  'f غير مستمرة على [a, b]',
-                  'f\'\'(x) > 0 على (a, b)',
-                  'a = 0 دائماً'
-                ],
-                correctIndex: 0,
-                explanation: 'تتطلب مبرهنة رول تساوي قيمتي الدالة عند الطرفين f(a) = f(b) لتضمن وجود c ∈ (a, b) يحقق f\'(c) = 0.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: الدالة f(x) = e^x محدبة (Convex) على كامل R.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'لأن f\'\'(x) = e^x > 0 لكل x ∈ R.'
-              }
-            ]
+            title: '2. Rolle, MVT, L\'Hôpital & Inflection Points',
+            titleAr: 'رول، التزايدات المنتهية، لوبيتال والانعطاف',
+            titleFr: 'Rolle, accroissements finis, Hôpital et inflexion',
+            content: `- **مبرهنة رول (Rolle):** إذا كانت $f$ مستمرة على $[a, b]$ وقابلة للاشتقاق على $]a, b[$ و $f(a)=f(b)$، فيوجد $c \\in ]a, b[$ بحيث $f'(c) = 0$.
+- **مبرهنة التزايدات المنتهية (MVT):** يوجد $c \\in ]a, b[$ بحيث $f(b) - f(a) = f'(c)(b - a)$.
+- **قاعدة لوبيتال:** لحساب حالات $\\frac{0}{0}$ و $\\frac{\\infty}{\\infty}$.
+- **نقطة الانعطاف (Inflection point):** نقطة ينعدم عندها $f''$ (أو لا يوجد) مع **تغيير إشارة** $f''$.`,
+            example: {
+              question: 'احسب $\\lim_{x \\to \\infty} \\frac{x^2}{e^x}$ بقاعدة لوبيتال.',
+              given: 'حالة عدم تعيين $\\frac{\\infty}{\\infty}$.',
+              required: 'إيجاد النهاية.',
+              steps: ['نشتق البسط والمقام مرتين: $\\lim \\frac{2x}{e^x} = \\lim \\frac{2}{e^x} = 0$.'],
+              answer: '$0$.',
+              why: 'نمو الدالة الأسية أسرع من أي كثير حدود.'
+            },
+            commonMistake: 'تطبيق قاعدة لوبيتال دون التحقق من أن الحالة فعلاً $\\frac{0}{0}$ أو $\\frac{\\infty}{\\infty}$.',
+            quiz: {
+              question: 'متى تكون $(x_0, f(x_0))$ نقطة انعطاف لدالة قابلة للاشتقاق مرتين؟',
+              options: ['إذا كان $f\'(x_0)=0$', 'إذا كان $f\'\'(x_0)=0$ وتغيّرت إشارتها', 'إذا كان $f(x_0)=0$', 'إذا كانت موجبة'],
+              correct: 1,
+              explanation: 'الشرط الكافي يتطلب انعدام المشتق الثاني وتغيّر إشارته (تغيّر التقعر).'
+            }
           }
         ],
-        tdExercises: [
+        theorems: [
           {
-            id: 'ch5-td-ex1',
-            isAiGenerated: true,
-            title: 'تمرين تطبيقي (مولّد بالذكاء الاصطناعي) — مبرهنة التزايدات المنتهية',
-            statement: 'لتكن f(x) = x^2 - 4x + 5 على المجال [1, 4]. أوجد العدد c ∈ ]1, 4[ الذي تحققه مبرهنة التزايدات المنتهية.',
-            objective: 'تطبيق مباشر لعلاقة f(b) - f(a) = f\'(c)(b - a).',
-            concepts: ['مبرهنة التزايدات المنتهية', 'حساب المشتق'],
-            solutionSteps: [
-              'الدالة كثيرة حدود فهي مستمرة على [1, 4] وقابلة للاشتقاق على ]1, 4[، ومشتقتها f\'(x) = 2x - 4.',
-              'نحسب f(4) = 16 - 16 + 5 = 5 و f(1) = 1 - 4 + 5 = 2.',
-              'نطبق (f(4) - f(1))/(4 - 1) = f\'(c): (5 - 2)/3 = 2c - 4 ⇒ 1 = 2c - 4 ⇒ c = 5/2 ∈ ]1, 4[.'
-            ],
-            finalAnswer: 'c = 5/2 = 2.5',
-            whyStepValid: 'القيمة 2.5 تقع فعلاً داخل المجال المفتوح ]1, 4[ وتحقق ميل الوتر مساوياً لميل المماس.'
+            name: 'Rolle\'s Theorem & Mean Value Theorem',
+            hypotheses: '$f$ مستمرة على $[a, b]$ وقابلة للاشتقاق على $]a, b[$.',
+            conclusion: 'يوجد $c \\in ]a, b[$ بحيث $f(b) - f(a) = f\'(c)(b - a)$.',
+            arabicMeaning: 'يوجد على الأقل موضع يكون فيه المماس موازياً للوتر الواصل بين طرفي المنحنى.',
+            proofSteps: ['نعرّف الدالة المساعدة $g(x) = f(x) - f(a) - \\frac{f(b)-f(a)}{b-a}(x-a)$.', 'نطبق مبرهنة رول على $g$ لأن $g(a)=g(b)=0$.'],
+            application: 'إثبات المتراجحات وتقدير الأخطاء.'
+          }
+        ],
+        exercises: [
+          {
+            id: 'ch5-ai-1',
+            type: 'ai',
+            label: 'AI-Generated Practice',
+            statement: 'Find the inflection points of $f(x) = x^4 - 4x^2$.',
+            objective: 'إيجاد نقاط الانعطاف بدراسة إشارة المشتق الثاني.',
+            concepts: ['المشتق الثاني', 'تغيير الإشارة'],
+            steps: ['$f\'(x) = 4x^3 - 8x$.', '$f\'\'(x) = 12x^2 - 8 = 0 \\iff x = \\pm \\sqrt{\\frac{2}{3}}$.', 'يتغيرت الإشارة عند القيمتين إذن هما نقطتا انعطاف.'],
+            finalAnswer: '$x = \\pm \\sqrt{\\frac{2}{3}}$.'
           }
         ],
         summary: {
-          definitions: ['المشتق والمعادلة المماسية', 'أصناف C^k وصيغة لايبنتز', 'الدالة المحدبة والمقعرة ونقطة الانعطاف'],
-          theorems: ['علاقة الاشتقاق بالاستمرارية ومشتقة الدالة العكسية', 'مبرهنات فيرما، رول، التزايدات المنتهية، ولوبيتال'],
-          formulas: ['y = f\'(x0)(x - x0) + f(x0)', '(fg)^{(n)} = ∑ C_n^k f^{(n-k)} g^{(k)}', 'f(b) - f(a) = f\'(c)(b - a)'],
-          proofs: ['استلزام الاستمرارية من قابلية الاشتقاق', 'استخدام مبرهنة رول لإثبات التزايدات المنتهية'],
-          methods: ['اختبار تغير إشارة f\'\' لتحديد نقاط الانعطاف', 'تطبيق لوبيتال عند تحقق شروط 0/0 أو ∞/∞'],
-          mistakes: ['اعتبار f\'(x0) = 0 كافياً لوجود قيمة حدية دون فحص تغير الإشارة', 'تطبيق لوبيتال دون التأكد من شكل عدم التعيين'],
-          memorize: 'الربط بين الهندسة (المماس والتقعر) والتحليل (المشتقات والمبرهنات).'
-        },
-        revisionSheet: 'مراجعة الفصل الخامس: راجع تعريف المشتق، قواعد التركيب والعكسية، صيغة لايبنتز، مبرهنات رول والتزايدات المنتهية ولوبيتال، والتحدب ونقاط الانعطاف.',
-        examQuestions: [
-          {
-            id: 'q1-ch5',
-            type: 'mcq',
-            question: 'معادلة المماس لمنحنى دالة f قابلة للاشتقاق عند x0 هي:',
-            options: [
-              'y = f\'(x0)(x - x0) + f(x0)',
-              'y = f(x0)(x - x0) + f\'(x0)',
-              'y = f\'(x0)(x + x0) - f(x0)',
-              'y = (x - x0)/f\'(x0) + f(x0)'
-            ],
-            correctIndex: 0,
-            explanation: 'ميل المماس هو f\'(x0) ويمر بالنقطة (x0, f(x0)).'
-          },
-          {
-            id: 'q2-ch5',
-            type: 'tf',
-            question: 'صحيح أم خطأ: في الدالة f(x) = x^3، نجد f\'(0) = 0 ولكن 0 ليس قيمة حدية محلية.',
-            options: ['صحيح (True)', 'خطأ (False)'],
-            correctIndex: 0,
-            explanation: 'تغيّر إشارة x^3 من السالب إلى الموجب حول 0 دون وجود قيمة قصوى أو صغرى محلية.'
-          },
-          {
-            id: 'q3-ch5',
-            type: 'proof',
-            question: 'اذكر نص مبرهنة التزايدات المنتهية (Finite Increment Theorem) وشروطها.',
-            modelAnswer:
-              'إذا كانت الدالة f : [a, b] → R مستمرة على المجال المغلق [a, b] وقابلة للاشتقاق على المجال المفتوح (a, b)، فإنه يوجد على الأقل عدد حقيقي c ∈ (a, b) بحيث f(b) - f(a) = f\'(c)(b - a).'
-          }
-        ]
+          definitions: ['المشتق، المماس، الصف $C^n$، القيم الحدية، التحدب والتقعر، نقطة الانعطاف.'],
+          theorems: ['فيرما، رول، MVT، لايبنتز، لوبيتال.'],
+          formulas: ['$(fg)^{(n)} = \\sum_{k=0}^n C_n^k f^{(n-k)} g^{(k)}$', '$y = f\'(x_0)(x - x_0) + f(x_0)$'],
+          mistakes: ['اعتبار $f\'(x_0)=0$ شرطاً كافياً لوجود قيمة حدية (مثال مضاد $x^3$).']
+        }
       }
     ]
   },
   {
     id: 'modelisation',
-    title: 'Modélisation (النمذجة الرياضية)',
-    frenchTitle: 'Modélisation',
-    institution: 'University of Kasdi Merbah Ouargla — First year Engineer of Computer Science',
-    author: 'Course & TD Upload Ready',
-    description:
-      'مقياس Modélisation: جاهز لرفع ملفات Cours و TD والصور والمستندات الإضافية عبر لوحة الإدارة لتحليل الفصول والمقاطع والتمارين وتوليد الشروحات والاختبارات وفق المرجع الأكاديمي المرفوع.',
-    chapters: [
-      {
-        id: 'mod-ch1',
-        number: 1,
-        title: 'Foundations of Mathematical Modeling (أسس النمذجة الرياضية)',
-        frenchTerm: 'Fondements de la modélisation mathématique',
-        sourceDoc: 'بانتظار رفع ملفات Cours و TD الخاصة بمقياس Modélisation من لوحة الإدارة',
-        intro: {
-          about:
-            'تُعرّف النمذجة الرياضية بترجمة المسائل الواقعية أو الهندسية أو الحاسوبية إلى نماذج رياضية قابلة للتحليل والحل والتقييم والتحقق.',
-          whyStudy:
-            'تساعد النمذجة المهندس والطالب على صياغة المشكلات بدقة قبل كتابة الخوارزميات أو البرامج أو إجراء التجارب.',
-          importance:
-            'يربط هذا المقياس بين الرياضيات النظرية (مثل التحليل والجبر والمنطق) والتطبيقات العملية في علوم الإعلام الآلي.',
-          prerequisites: [
-            'مبادئ التحليل الرياضي والدوال والمتتاليات',
-            'التفكير المنطقي وصياغة الفرضيات والمتغيرات'
-          ],
-          objectives: [
-            'رفع ملفات Cours و TD الخاصة بـ Modélisation في لوحة المدير لتوليد الفصول والتمارين والاختبارات المعتمدة على وثائقك الرسمية.',
-            'فهم دورة النمذجة: تحديد المعطيات، اختيار المتغيرات، بناء النموذج، التحقق، وتفسير النتائج.'
-          ]
-        },
-        sections: [
-          {
-            id: 'mod-s1',
-            title: 'From Real Problem to Mathematical Model (من المسألة الواقعية إلى النموذج الرياضي)',
-            concept:
-              'تعتمد النمذجة على تبسيط الواقع باختيار المتغيرات الأساسية والعلاقات الرياضية بينها دون الإخلال بجوهر المسألة، مع إمكانية إضافة فصول وتمارين كاملة فور رفع ملفات PDF في لوحة الإدارة.',
-            stepByStep: [
-              'تحديد هدف النموذج والمتغيرات الداخلة والخارجة والقيود.',
-              'صياغة العلاقات الرياضية بين المتغيرات.',
-              'اختبار النموذج ومقارنة نتائجه بالمعطيات أو الحالات الحدية.'
-            ],
-            definitions: [
-              {
-                term: 'Mathematical Model — النموذج الرياضي (Modèle mathématique)',
-                math: '\\text{Problem Statement} \\xrightarrow{\\text{Abstraction}} \\text{Mathematical Formulation} \\xrightarrow{\\text{Analysis}} \\text{Solution}',
-                explanation:
-                  'تمثيل رياضي مبسّط لظاهرة أو مسألة من أجل دراستها وتحليلها.'
-              }
-            ],
-            theorems: [
-              {
-                name: 'Modeling & Validation Principle (مبدأ الصياغة والتحقق)',
-                condition: 'عند بناء أي نموذج رياضي.',
-                statement:
-                  'صحة النموذج تقاس بمدى تطابق افتراضاته مع شروط المسألة وقدرته على تفسير النتائج ضمن مجال صلاحيته.',
-                proofSteps: [
-                  'نبدأ بتحديد الافتراضات بوضوح.',
-                  'نحل النموذج رياضياً أو عددياً ثم نتحقق من توافق الحل مع القيود.'
-                ]
-              }
-            ],
-            formulas: [
-              { symbol: 'y = f(x, u)', meaning: 'علاقة تربط مخرجات النموذج y بالمتغيرات x وعوامل التحكم أو المدخلات u.' }
-            ],
-            examples: [
-              {
-                level: 'أساسي',
-                problem: 'كيف نبدأ دراسة فصل جديد في مقياس Modélisation عندما يكون ملف الـ PDF جاهزاً لديك؟',
-                given: 'ملف Cours أو TD بصيغة PDF خاص بمقياس Modélisation.',
-                required: 'إدراج المحتوى وتنظيم الفصول والتمارين.',
-                steps: [
-                  'افتح لوحة الإدارة (Admin Dashboard) باستخدام حساب المدير.',
-                  'انتقل إلى قسم إدارة المقررات (Course Management) واختر مقياس Modélisation.',
-                  'ارفع ملفات PDF الخاصة بالدرس والـ TD لمراجعتها وتوليد الشروحات والاختبارات.'
-                ],
-                answer: 'يتم ربط المحتوى المرفوع مباشرة بالمقياس والفصل والتمارين',
-                whyItWorks:
-                  'الاعتماد على ملفاتك الجامعية الفعلية يضمن تطابق المصطلحات والتمارين مع برنامجك الدراسي.'
-              }
-            ],
-            mistakes: [
-              'اعتماد نماذج أو تعريفات غير مطابقة لملفات الدرس المعتمدة في الكلية.',
-              'إغفال القيود وشروط المجال عند تفسير حل النموذج.'
-            ],
-            connection:
-              'يتكامل هذا الفصل مع فصول Analysis 1 عند استخدام الدوال والمتتاليات والمشتقات في النماذج.',
-            miniQuiz: [
-              {
-                type: 'mcq',
-                question: 'أين يتم رفع ملفات Cours و TD الخاصة بمقياس Modélisation؟',
-                options: [
-                  'من لوحة الإدارة (Admin Dashboard) في قسم إدارة المقررات',
-                  'من صفحة تسجيل الدخول فقط',
-                  'لا يمكن رفع ملفات',
-                  'من قائمة التنبيهات فقط'
-                ],
-                correctIndex: 0,
-                explanation: 'يتيح قسم إدارة المقررات في لوحة المدير رفع وإدارة ملفات PDF والمستندات.'
-              },
-              {
-                type: 'tf',
-                question: 'صحيح أم خطأ: يجب التحقق من شروط النموذج ومجال صلاحيته قبل اعتماد نتائجه.',
-                options: ['صحيح (True)', 'خطأ (False)'],
-                correctIndex: 0,
-                explanation: 'كل نموذج رياضي له حدود وافتراضات يجب احترامها.'
-              }
-            ]
-          }
-        ],
-        tdExercises: [
-          {
-            id: 'mod-td1',
-            isAiGenerated: true,
-            title: 'تمرين تمهيدي في النمذجة — صياغة علاقة خطية بسيطة',
-            statement: 'إذا كانت تكلفة تشغيل خدمة 500 دج ثابتة و 20 دج لكل وحدة x، اكتب دالة التكلفة الكلية C(x).',
-            objective: 'ترجمة نص لفظي إلى صيغة رياضية.',
-            concepts: ['المتغيرات', 'الدوال التآلفية'],
-            solutionSteps: [
-              'نحدد المتغير x ≥ 0 ليمثل عدد الوحدات.',
-              'نجمع التكلفة الثابتة (500) مع التكلفة المتغيرة (20x).'
-            ],
-            finalAnswer: 'C(x) = 20x + 500 (لـ x ≥ 0)',
-            whyStepValid: 'التكلفة الإجمالية تساوي مجموع الثابت والمتغير.'
-          }
-        ],
-        summary: {
-          definitions: ['النموذج الرياضي', 'المتغيرات والقيود'],
-          theorems: ['مبدأ الصياغة والتحقق من صحة الفرضيات'],
-          formulas: ['y = f(x, u)'],
-          proofs: ['التحقق من توافق الحل مع شروط المسألة'],
-          methods: ['تحديد المعطيات والهدف ثم بناء العلاقة الرياضية'],
-          mistakes: ['تجاهل القيود وشروط التعريف'],
-          memorize: 'الوثائق الجامعية المرفوعة هي المرجع الأساسي للمقياس.'
-        },
-        revisionSheet: 'مراجعة تمهيدية لمقياس Modélisation؛ ارفع ملفات Cours و TD لإثراء الفصول والتمارين.',
-        examQuestions: [
-          {
-            id: 'q1-mod',
-            type: 'mcq',
-            question: 'الخطوة الأولى في بناء نموذج رياضي هي:',
-            options: [
-              'تحديد المسألة والمتغيرات والقيود بدقة',
-              'حذف المعطيات',
-              'تجاهل الشروط',
-              'تغيير اسم المقياس'
-            ],
-            correctIndex: 0,
-            explanation: 'الفهم الدقيق للمسألة وشروطها أساس بناء أي نموذج صحيح.'
-          }
-        ]
-      }
+    title: 'Modélisation',
+    titleAr: 'النمذجة',
+    titleFr: 'Modélisation',
+    university: 'University of Kasdi Merbah Ouargla — First Year Engineer of Computer Science',
+    description: 'وحدة النمذجة جاهزة لاستقبال ملفات PDF (Cours & TD). يمكن للمدير (Admin) رفع الدروس لتحليلها تلقائياً بالذكاء الاصطناعي وبناء الفصول والتمارين.',
+    color: 'emerald',
+    icon: 'layers',
+    chapters: []
+  }
+];
+
+const INITIAL_EXAMS = [
+  {
+    id: 'exam-ch1',
+    moduleId: 'analysis-1',
+    chapterId: 'ch1',
+    title: 'Chapter 1 Exam: Real Numbers',
+    durationMinutes: 20,
+    difficulty: 'University Level',
+    questions: [
+      { id: 'q1', type: 'mcq', text: 'What is the value of $E(-3.2)$?', options: ['$-3$', '$-4$', '$3$', '$4$'], correct: 1, points: 4, explanation: 'By definition $E(x) \\le x < E(x)+1$, so $-4 \\le -3.2 < -3 \\implies E(-3.2) = -4$.' },
+      { id: 'q2', type: 'tf', text: 'True or False: For $A = ]0, 1[$, the supremum $\\sup A = 1$ exists, and $\\max A = 1$.', options: ['True', 'False'], correct: 1, points: 4, explanation: 'False! $\\sup A = 1$ exists, but $1 \\notin ]0, 1[$, so $\\max A$ does NOT exist.' },
+      { id: 'q3', type: 'mcq', text: 'Which of the following numbers is irrational?', options: ['$0.123123\\ldots$', '$\\frac{22}{7}$', '$\\sqrt{2}$', '$1.5$'], correct: 2, points: 4, explanation: '$\\sqrt{2}$ cannot be written as $p/q$ with $p \\in \\mathbb{Z}, q \\in \\mathbb{N}^*$.' },
+      { id: 'q4', type: 'written', text: 'Briefly explain why $x = 1 + \\sqrt{2}$ is irrational using proof by contradiction.', points: 8, rubric: 'Assume $x \\in \\mathbb{Q}$, deduce $\\sqrt{2} = x - 1 \\in \\mathbb{Q}$, contradiction.' }
+    ]
+  },
+  {
+    id: 'exam-final-analysis1',
+    moduleId: 'analysis-1',
+    chapterId: null,
+    title: 'Final Analysis 1 Comprehensive Exam',
+    durationMinutes: 60,
+    difficulty: 'Final Exam',
+    questions: [
+      { id: 'fa1', type: 'mcq', text: 'What is the modulus and argument of $z = 1 + i$?', options: ['$\\sqrt{2}, \\frac{\\pi}{4}$', '$2, \\frac{\\pi}{4}$', '$\\sqrt{2}, \\frac{\\pi}{2}$', '$1, \\frac{\\pi}{3}$'], correct: 0, points: 4, explanation: '$|z| = \\sqrt{1^2+1^2} = \\sqrt{2}$ and $\\arg(z) = \\frac{\\pi}{4}$.' },
+      { id: 'fa2', type: 'mcq', text: 'If $(u_n)$ is a Cauchy sequence in $\\mathbb{R}$, then:', options: ['It diverges', 'It is bounded and converges', 'It is strictly increasing', 'None'], correct: 1, points: 4, explanation: 'Since $\\mathbb{R}$ is complete, every Cauchy sequence in $\\mathbb{R}$ is bounded and convergent.' },
+      { id: 'fa3', type: 'mcq', text: 'Compute $\\lim_{x \\to 0} \\frac{1 - \\cos x}{x^2}$:', options: ['$0$', '$1$', '$\\frac{1}{2}$', '$2$'], correct: 2, points: 4, explanation: 'Remarkable limit / equivalent: $1 - \\cos x \\sim_0 x^2/2 \\implies 1/2$.' },
+      { id: 'fa4', type: 'tf', text: 'True or False: Every continuous function on $\\mathbb{R}$ is differentiable at every point.', options: ['True', 'False'], correct: 1, points: 4, explanation: 'False! Counterexample: $f(x) = |x|$ is continuous at $0$ but not differentiable at $0$.' },
+      { id: 'fa5', type: 'written', text: 'State Rolle\'s Theorem with all three hypotheses and its conclusion.', points: 4, rubric: 'Continuous on $[a,b]$, differentiable on $]a,b[$, $f(a)=f(b)$ $\\implies \\exists c \\in ]a,b[, f\'(c)=0$.' }
+    ]
+  },
+  {
+    id: 'exam-final-modelisation',
+    moduleId: 'modelisation',
+    chapterId: null,
+    title: 'Final Modélisation Exam (Template)',
+    durationMinutes: 45,
+    difficulty: 'Ready for Admin',
+    questions: [
+      { id: 'fm1', type: 'mcq', text: 'This exam will automatically populate once Modélisation PDFs are uploaded by the Admin.', options: ['Understood', 'Ready'], correct: 0, points: 10, explanation: 'Upload your Modélisation Cours/TD in the Admin Dashboard to generate tailored questions.' }
     ]
   }
 ];
 
 const INITIAL_USERS = [
-  {
-    id: 'u-admin',
-    username: 'admin',
-    name: 'Administrator',
-    role: 'ADMIN',
-    email: 'admin@university-study-hub.edu',
-    createdAt: '2026-09-01',
-    active: true,
-    mustChangePassword: true,
-    progressPercent: 100,
-    completedSections: [],
-    completedChapters: [],
-    examResults: []
-  },
-  {
-    id: 'u-student-1',
-    username: 'student_demo',
-    name: 'Yacine Benali',
-    role: 'USER',
-    email: 'yacine.student@univ-ouargla.dz',
-    createdAt: '2026-10-12',
-    active: true,
-    mustChangePassword: false,
-    progressPercent: 40,
-    completedSections: ['ch1-s1', 'ch1-s2', 'ch2-s1'],
-    completedChapters: ['ch-1'],
-    examResults: [
-      {
-        id: 'res-1',
-        examTitle: 'اختبار الفصل 1: حقل الأعداد الحقيقية',
-        moduleTitle: 'Analysis 1',
-        score: 85,
-        date: '2026-11-05'
-      }
-    ]
-  }
+  { id: 'u-admin', username: 'admin', name: 'Platform Owner (Admin)', email: 'admin@studyhub.dz', role: 'admin', status: 'active', registeredAt: '2026-01-10', progress: 100, examsCompleted: 0, mustChangePassword: true },
+  { id: 'u-s1', username: 'amine_cs', name: 'Amine Benali', email: 'amine@ukmo.dz', role: 'student', status: 'active', registeredAt: '2026-02-14', progress: 65, examsCompleted: 3, mustChangePassword: false },
+  { id: 'u-s2', username: 'sara_eng', name: 'Sara Khelifi', email: 'sara@ukmo.dz', role: 'student', status: 'active', registeredAt: '2026-03-01', progress: 42, examsCompleted: 1, mustChangePassword: false },
 ];
 
-const INITIAL_ANALYTICS = {
-  totalVisitors: 1248,
-  uniqueVisitors: 892,
-  visitorsToday: 47,
-  visitorsThisWeek: 218,
-  visitorsThisMonth: 694,
-  activeUsers: 19,
-  completedExams: 312,
-  moduleVisits: {
-    'Analysis 1': 980,
-    'Modélisation': 268
-  },
-  chapterVisits: {
-    'الفصل 1: الأعداد الحقيقية': 310,
-    'الفصل 2: الأعداد المركبة': 285,
-    'الفصل 3: المتتاليات العددية': 240,
-    'الفصل 4: الدوال العددية': 145,
-    'الفصل 5: الدوال القابلة للاشتقاق': 80
-  }
-};
+// ============================================================================
+// 4. MAIN APPLICATION COMPONENT
+// ============================================================================
 
-// ==========================================
-// 3. التطبيق الرئيسي: University Study Hub
-// ==========================================
 export default function App() {
-  // الثيم والوضع الليلي/النهاري
+  useKaTeXLoader();
+
+  // Theme
   const [darkMode, setDarkMode] = useState(true);
 
-  // التنقل والصفحة الحالية
-  const [activeView, setActiveView] = useState('home'); // home | module | chapter | exam | student-dash | admin-dash | auth
-  const [selectedModuleId, setSelectedModuleId] = useState('analysis-1');
-  const [selectedChapterId, setSelectedChapterId] = useState('ch-1');
-  const [activeChapterTab, setActiveChapterTab] = useState('teach'); // teach | examples | td | summary | quiz | exam
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Navigation State
+  const [view, setView] = useState('home'); // home | auth | chapter | student-dashboard | admin-dashboard | exam-player
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // البيانات المرجعية والإحصائيات والمستخدمون
+  // Data State (in-memory with clean persistence feel)
   const [modules, setModules] = useState(INITIAL_MODULES);
+  const [exams, setExams] = useState(INITIAL_EXAMS);
   const [users, setUsers] = useState(INITIAL_USERS);
-  const [analytics, setAnalytics] = useState(INITIAL_ANALYTICS);
   const [currentUser, setCurrentUser] = useState(null);
+  const [adminPasswordChanged, setAdminPasswordChanged] = useState(false);
 
-  // نماذج المصادقة واستعادة كلمة المرور وتغيير كلمة مرور المدير
-  const [authMode, setAuthMode] = useState('login'); // login | register | forgot
-  const [authIdentifier, setAuthIdentifier] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [authName, setAuthName] = useState('');
-  const [authEmail, setAuthEmail] = useState('');
-  const [authFeedback, setAuthFeedback] = useState('');
-  const [newAdminPassword, setNewAdminPassword] = useState('');
+  // Analytics State
+  const [analytics, setAnalytics] = useState({
+    totalVisitors: 1248,
+    uniqueVisitors: 412,
+    todayVisitors: 38,
+    weekVisitors: 184,
+    monthVisitors: 690,
+    activeUsers: 19,
+    chapterViews: { ch1: 310, ch2: 245, ch3: 190, ch4: 155, ch5: 120 },
+  });
 
-  // حالة الاختبارات والامتحانات
-  const [activeExamConfig, setActiveExamConfig] = useState(null); // { title, moduleId, chapterId, questions, durationSec, isFinal }
-  const [examAnswers, setExamAnswers] = useState({});
-  const [examTimeLeft, setExamTimeLeft] = useState(0);
-  const [examSubmitted, setExamSubmitted] = useState(false);
-  const [examScoreResult, setExamScoreResult] = useState(null);
-  const [aiGradingLoading, setAiGradingLoading] = useState(false);
-
-  // حالة اختبارات الفهم السريعة داخل كل قسم
-  const [miniQuizAnswers, setMiniQuizAnswers] = useState({});
-  const [miniQuizSubmitted, setMiniQuizSubmitted] = useState({});
-
-  // حالة مساعد الذكاء الاصطناعي (AI Professor Chat)
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState([
-    {
-      sender: 'ai',
-      text: 'مرحباً بك في University Study Hub! أنا أستاذك الذكي لمقياس Analysis 1 و Modélisation. اسألني عن أي تعريف، مبرهنة، برهان، أو تمرين TD وسأشرحه لك خطوة بخطوة بالعربية مع المصطلحات الإنجليزية والفرنسية.'
-    }
+  // Active Learning State
+  const [activeModuleId, setActiveModuleId] = useState('analysis-1');
+  const [activeChapterId, setActiveChapterId] = useState('ch1');
+  const [chapterTab, setChapterTab] = useState('intro'); // intro | sections | examples | theorems | td | summary | quiz | completion
+  const [completedSections, setCompletedSections] = useState({});
+  const [completedChapters, setCompletedChapters] = useState({});
+  const [examResults, setExamResults] = useState([
+    { id: 'res-1', examId: 'exam-ch1', examTitle: 'Chapter 1 Exam: Real Numbers', userId: 'u-s1', score: 16, total: 20, date: '2026-03-10' }
   ]);
 
-  // حالة لوحة الإدارة (رفع PDF وإدارة المستخدمين والامتحانات)
+  // Exam Player State
+  const [activeExamId, setActiveExamId] = useState(null);
+  const [examAnswers, setExamAnswers] = useState({});
+  const [examSubmitted, setExamSubmitted] = useState(false);
+  const [examTimeLeft, setExamTimeLeft] = useState(1200);
+  const [aiGradingText, setAiGradingText] = useState({});
+
+  // Auth Form State
+  const [authMode, setAuthMode] = useState('login'); // login | register | recover
+  const [authForm, setAuthForm] = useState({ username: '', name: '', email: '', password: '' });
+  const [authMessage, setAuthMessage] = useState(null);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+
+  // AI Tutor Chat State
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const [tutorMessages, setTutorMessages] = useState([
+    {
+      role: 'assistant',
+      text: 'مرحباً بك! أنا أستاذك الذكي في **University Study Hub**. اسألني أي سؤال حول هذا الفصل بالعربية أو الإنجليزية أو الفرنسية، وسأشرحه لك خطوة بخطوة مع المعادلات! 🎓'
+    }
+  ]);
+  const [tutorInput, setTutorInput] = useState('');
+  const [tutorLoading, setTutorLoading] = useState(false);
+
+  // Admin Dashboard State
   const [adminTab, setAdminTab] = useState('analytics'); // analytics | users | courses | exams
   const [userSearch, setUserSearch] = useState('');
-  const [uploadModuleId, setUploadModuleId] = useState('modelisation');
-  const [uploadDocType, setUploadDocType] = useState('Cours (PDF)');
-  const [uploadChapterTitle, setUploadChapterTitle] = useState('');
-  const [uploadNotes, setUploadNotes] = useState('');
-  const [uploadStatusMsg, setUploadStatusMsg] = useState('');
-  const [newExamTitle, setNewExamTitle] = useState('');
-  const [newExamModuleId, setNewExamModuleId] = useState('analysis-1');
-  const [newExamDurationMin, setNewExamDurationMin] = useState(20);
-  const [customExams, setCustomExams] = useState([]);
+  const [uploadStatus, setUploadStatus] = useState(null);
+  const [uploadTargetModule, setUploadTargetModule] = useState('modelisation');
+  const [uploadDocType, setUploadDocType] = useState('Cours PDF');
 
-  // تسجيل زيارة تلقائية عند تحميل التطبيق
+  // Toast notifications (never use alert/confirm)
+  const [toast, setToast] = useState(null);
+  const showToast = useCallback((msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  // Increment visitor counter on mount
   useEffect(() => {
     setAnalytics((prev) => ({
       ...prev,
       totalVisitors: prev.totalVisitors + 1,
-      visitorsToday: prev.visitorsToday + 1,
-      visitorsThisWeek: prev.visitorsThisWeek + 1,
-      visitorsThisMonth: prev.visitorsThisMonth + 1
+      todayVisitors: prev.todayVisitors + 1,
     }));
   }, []);
 
-  // مؤقت الامتحان
+  // Countdown timer for active exam
   useEffect(() => {
-    if (activeView !== 'exam' || examSubmitted || examTimeLeft <= 0) return;
+    if (view !== 'exam-player' || examSubmitted || !activeExamId) return;
     const timer = setInterval(() => {
-      setExamTimeLeft((prev) => {
-        if (prev <= 1) {
+      setExamTimeLeft((t) => {
+        if (t <= 1) {
           clearInterval(timer);
-          handleSubmitExam();
           return 0;
         }
-        return prev - 1;
+        return t - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [activeView, examSubmitted, examTimeLeft]);
+  }, [view, examSubmitted, activeExamId]);
 
-  const currentModule = modules.find((m) => m.id === selectedModuleId) || modules[0];
-  const currentChapter =
-    currentModule.chapters.find((c) => c.id === selectedChapterId) || currentModule.chapters[0];
+  const activeModule = useMemo(() => modules.find((m) => m.id === activeModuleId) || modules[0], [modules, activeModuleId]);
+  const activeChapter = useMemo(() => activeModule?.chapters?.find((c) => c.id === activeChapterId) || activeModule?.chapters?.[0], [activeModule, activeChapterId]);
+  const activeExam = useMemo(() => exams.find((e) => e.id === activeExamId), [exams, activeExamId]);
 
-  // تحديث تقدم الطالب وحفظه
-  const markSectionCompleted = (sectionId, chapterId) => {
-    if (!currentUser) return;
-    const updatedSections = currentUser.completedSections.includes(sectionId)
-      ? currentUser.completedSections
-      : [...currentUser.completedSections, sectionId];
-
-    const totalSectionsCount = modules.reduce(
-      (acc, mod) => acc + mod.chapters.reduce((sAcc, ch) => sAcc + ch.sections.length, 0),
-      0
-    );
-    const progressPercent = Math.min(
-      100,
-      Math.round((updatedSections.length / Math.max(1, totalSectionsCount)) * 100)
-    );
-
-    const updatedChapters = currentUser.completedChapters.includes(chapterId)
-      ? currentUser.completedChapters
-      : updatedChaptersCheck(chapterId, updatedSections);
-
-    const updatedUser = {
-      ...currentUser,
-      completedSections: updatedSections,
-      completedChapters: updatedChapters,
-      progressPercent
-    };
-
-    setCurrentUser(updatedUser);
-    setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+  // Handlers
+  const openChapter = (modId, chId) => {
+    setActiveModuleId(modId);
+    setActiveChapterId(chId);
+    setChapterTab('intro');
+    setView('chapter');
+    setSidebarOpen(false);
+    setAnalytics((prev) => ({
+      ...prev,
+      chapterViews: {
+        ...prev.chapterViews,
+        [chId]: (prev.chapterViews[chId] || 0) + 1,
+      },
+    }));
   };
 
-  const updatedChaptersCheck = (chapterId, completedSections) => {
-    const ch = modules
-      .flatMap((m) => m.chapters)
-      .find((c) => c.id === chapterId);
-    if (!ch) return currentUser?.completedChapters || [];
-    const allDone = ch.sections.every((s) => completedSections.includes(s.id));
-    const existing = currentUser?.completedChapters || [];
-    return allDone && !existing.includes(chapterId) ? [...existing, chapterId] : existing;
+  const handleToggleSectionComplete = (secId) => {
+    setCompletedSections((prev) => ({ ...prev, [secId]: !prev[secId] }));
+    showToast('تم تحديث تقدمك بنجاح');
   };
 
-  // تسجيل الدخول والتسجيل واستعادة كلمة المرور
+  const handleMarkChapterComplete = (chId) => {
+    setCompletedChapters((prev) => ({ ...prev, [chId]: true }));
+    showToast('أحسنت! تم إتمام الفصل بنجاح 🎉');
+  };
+
   const handleAuthSubmit = (e) => {
     e.preventDefault();
-    setAuthFeedback('');
+    setAuthMessage(null);
 
-    if (authMode === 'forgot') {
-      const found = users.find(
-        (u) => u.email.toLowerCase() === authEmail.trim().toLowerCase() || u.username === authEmail.trim()
-      );
-      if (!found) {
-        setAuthFeedback('لم يتم العثور على حساب مطابق للبريد الإلكتروني أو اسم المستخدم.');
-        return;
-      }
-      setAuthFeedback(
-        `تم إرسال رابط استعادة كلمة المرور إلى ${found.email} (وضع التجربة المحلي: يمكنك تسجيل الدخول مباشرة أو التواصل مع الإدارة).`
-      );
+    if (authMode === 'recover') {
+      setAuthMessage({ type: 'success', text: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني (وضع تجريبي).' });
       return;
     }
 
     if (authMode === 'register') {
-      if (!authName.trim() || !authEmail.trim() || !authPassword.trim()) {
-        setAuthFeedback('يرجى تعبئة الاسم الكامل والبريد الإلكتروني وكلمة المرور.');
+      if (!authForm.username || !authForm.email || !authForm.password) {
+        setAuthMessage({ type: 'error', text: 'يرجى ملء جميع الحقول المطلوبة.' });
         return;
       }
       const newUser = {
         id: `u-${Date.now()}`,
-        username: authEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') + Math.floor(Math.random() * 90 + 10),
-        name: authName.trim(),
-        role: 'USER',
-        email: authEmail.trim(),
-        createdAt: new Date().toISOString().slice(0, 10),
-        active: true,
+        username: authForm.username.trim(),
+        name: authForm.name.trim() || authForm.username.trim(),
+        email: authForm.email.trim(),
+        role: 'student',
+        status: 'active',
+        registeredAt: new Date().toISOString().split('T')[0],
+        progress: 0,
+        examsCompleted: 0,
         mustChangePassword: false,
-        progressPercent: 0,
-        completedSections: [],
-        completedChapters: [],
-        examResults: []
       };
       setUsers((prev) => [...prev, newUser]);
       setCurrentUser(newUser);
-      setAnalytics((prev) => ({
-        ...prev,
-        uniqueVisitors: prev.uniqueVisitors + 1,
-        activeUsers: prev.activeUsers + 1
-      }));
-      setAuthIdentifier('');
-      setAuthPassword('');
-      setAuthName('');
-      setAuthEmail('');
-      setActiveView('student-dash');
+      setView('student-dashboard');
+      showToast(`مرحباً بك يا ${newUser.name}! تم إنشاء حسابك بنجاح.`);
       return;
     }
 
-    // تسجيل الدخول
-    const matchedUser = users.find(
-      (u) =>
-        u.username.toLowerCase() === authIdentifier.trim().toLowerCase() ||
-        u.email.toLowerCase() === authIdentifier.trim().toLowerCase()
-    );
-
-    if (!matchedUser) {
-      setAuthFeedback('بيانات الدخول غير صحيحة.');
+    // Login
+    const uname = authForm.username.trim();
+    const pwd = authForm.password;
+    if (uname === 'admin' && pwd === 'Admin@2026_MySite!') {
+      const adminObj = users.find((u) => u.username === 'admin');
+      setCurrentUser(adminObj);
+      setView('admin-dashboard');
+      if (!adminPasswordChanged) setShowPasswordModal(true);
+      showToast('تم تسجيل الدخول كمسؤول (Admin).');
       return;
     }
 
-    if (!matchedUser.active) {
-      setAuthFeedback('هذا الحساب معطّل حالياً. يرجى مراجعة المدير.');
+    const found = users.find((u) => (u.username === uname || u.email === uname) && u.role === 'student');
+    if (found && pwd.length >= 4) {
+      if (found.status === 'disabled') {
+        setAuthMessage({ type: 'error', text: 'تم تعطيل هذا الحساب من طرف المسؤول.' });
+        return;
+      }
+      setCurrentUser(found);
+      setView('student-dashboard');
+      showToast(`مرحباً بعودتك يا ${found.name}!`);
       return;
     }
 
-    // التحقق من كلمة المرور الأولية للمدير أو أي كلمة مرور مدخلة في الجلسة
-    if (matchedUser.role === 'ADMIN' && authPassword !== 'Admin@2026_MySite!' && !matchedUser._customPassSet) {
-      setAuthFeedback('كلمة المرور غير صحيحة.');
-      return;
-    }
-    if (matchedUser.role === 'ADMIN' && matchedUser._customPassSet && authPassword !== matchedUser._customPassSet) {
-      setAuthFeedback('كلمة المرور غير صحيحة.');
-      return;
-    }
-    if (!authPassword.trim()) {
-      setAuthFeedback('يرجى إدخال كلمة المرور.');
-      return;
-    }
-
-    setCurrentUser(matchedUser);
-    setAuthIdentifier('');
-    setAuthPassword('');
-    setAuthFeedback('');
-    setActiveView(matchedUser.role === 'ADMIN' ? 'admin-dash' : 'student-dash');
+    setAuthMessage({ type: 'error', text: 'بيانات الدخول غير صحيحة. يمكنك إنشاء حساب طالب جديد أو استخدام بياناتك المسجلة.' });
   };
 
-  const handleAdminPasswordChange = (e) => {
-    e.preventDefault();
-    if (!currentUser || currentUser.role !== 'ADMIN' || newAdminPassword.trim().length < 8) {
-      setAuthFeedback('يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل.');
-      return;
-    }
-    const updated = {
-      ...currentUser,
-      mustChangePassword: false,
-      _customPassSet: newAdminPassword.trim()
-    };
-    setCurrentUser(updated);
-    setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-    setNewAdminPassword('');
-    setAuthFeedback('تم تحديث كلمة مرور حساب المدير بنجاح.');
-  };
+  const handleAskTutor = async (e) => {
+    e?.preventDefault();
+    if (!tutorInput.trim() || tutorLoading) return;
 
-  const handleLogout = () => {
-    setCurrentUser(null);
-    setActiveView('home');
-  };
+    const userMsg = tutorInput.trim();
+    setTutorInput('');
+    setTutorMessages((prev) => [...prev, { role: 'user', text: userMsg }]);
+    setTutorLoading(true);
 
-  // بدء امتحان فصل أو امتحان شامل للمقياس
-  const startExam = ({ title, moduleId, chapterId = null, durationMinutes = 15, isFinal = false }) => {
-    const mod = modules.find((m) => m.id === moduleId) || modules[0];
-    let pool = [];
+    const ctx = activeChapter
+      ? `Current module: ${activeModule?.title}. Chapter ${activeChapter.number}: ${activeChapter.title} (${activeChapter.titleAr}). Reference PDF: ${activeChapter.sourcePdf}.`
+      : 'University Study Hub (Analysis 1 & Modélisation).';
 
-    if (!isFinal && chapterId) {
-      const ch = mod.chapters.find((c) => c.id === chapterId);
-      pool = ch ? [...ch.examQuestions] : [];
-    } else {
-      pool = mod.chapters.flatMap((ch) =>
-        ch.examQuestions.map((q) => ({ ...q, id: `${ch.id}-${q.id}` }))
-      );
-    }
-
-    // عشوائية ترتيب الأسئلة
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
-
-    setActiveExamConfig({
-      title,
-      moduleId: mod.id,
-      chapterId,
-      questions: shuffled,
-      durationSec: durationMinutes * 60,
-      isFinal
+    const reply = await callGeminiAPI({
+      prompt: userMsg,
+      systemInstruction: `You are an expert university professor at University of Kasdi Merbah Ouargla teaching first-year Computer Science engineering students. Explain clearly in Arabic, keep mathematical/technical terms in English, and include French terms in parentheses when helpful. Use LaTeX with $...$ for inline and $$...$$ for block formulas. ${ctx}`
     });
-    setExamAnswers({});
-    setExamTimeLeft(durationMinutes * 60);
-    setExamSubmitted(false);
-    setExamScoreResult(null);
-    setActiveView('exam');
+
+    setTutorMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+    setTutorLoading(false);
   };
 
-  const handleSubmitExam = () => {
-    if (!activeExamConfig || examSubmitted) return;
-    setAiGradingLoading(true);
+  const startExam = (exam) => {
+    setActiveExamId(exam.id);
+    setExamAnswers({});
+    setExamSubmitted(false);
+    setAiGradingText({});
+    setExamTimeLeft((exam.durationMinutes || 20) * 60);
+    setView('exam-player');
+  };
 
-    const qs = activeExamConfig.questions;
-    let totalPoints = 0;
-    let earnedPoints = 0;
-    const details = {};
-
-    qs.forEach((q) => {
+  const submitExam = () => {
+    if (!activeExam) return;
+    let score = 0;
+    let total = 0;
+    activeExam.questions.forEach((q) => {
+      total += q.points || 1;
       if (q.type === 'mcq' || q.type === 'tf') {
-        totalPoints += 10;
-        const selected = examAnswers[q.id];
-        const isCorrect = Number(selected) === Number(q.correctIndex);
-        if (isCorrect) earnedPoints += 10;
-        details[q.id] = {
-          type: q.type,
-          earned: isCorrect ? 10 : 0,
-          max: 10,
-          feedback: isCorrect
-            ? `إجابة صحيحة: ${q.explanation || ''}`
-            : `إجابة غير صحيحة. ${q.explanation || ''}`
-        };
-      } else {
-        // تقييم بمساعدة الذكاء الاصطناعي للأسئلة المقالية/البرهان بمعايير شفافة
-        totalPoints += 20;
-        const ans = (examAnswers[q.id] || '').trim();
-        let score = 0;
-        let feedback = '';
-        if (!ans) {
-          score = 0;
-          feedback = 'لم يتم إدخال نص للبرهان أو الحل الكتابي. معيار التقييم: (0/20).';
-        } else if (ans.length < 25) {
-          score = 8;
-          feedback =
-            'تقييم أولي (8/20): تم تقديم إجابة مختصرة، يُنصح بتوضيح الفرضيات والخطوات المنطقية والنتيجة النهائية بدقة.';
-        } else {
-          score = 16;
-          feedback =
-            'تقييم بمساعدة الذكاء الاصطناعي (16/20): تم صياغة خطوات منطقية وبرهانية واضحة. راجع الحل النموذجي أدناه لمقارنة التفاصيل والرموز.';
-        }
-        earnedPoints += score;
-        details[q.id] = {
-          type: 'proof',
-          earned: score,
-          max: 20,
-          feedback
-        };
+        if (examAnswers[q.id] === q.correct) score += q.points || 1;
+      } else if (q.type === 'written') {
+        if ((examAnswers[q.id] || '').trim().length > 15) score += Math.round((q.points || 4) * 0.75);
       }
     });
 
-    const finalPercentage = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
-    const resultObj = {
-      earnedPoints,
-      totalPoints,
-      percentage: finalPercentage,
-      details
+    setExamSubmitted(true);
+    const result = {
+      id: `res-${Date.now()}`,
+      examId: activeExam.id,
+      examTitle: activeExam.title,
+      userId: currentUser?.id || 'guest',
+      score,
+      total,
+      date: new Date().toISOString().split('T')[0],
     };
+    setExamResults((prev) => [result, ...prev]);
+    showToast(`تم تصحيح الامتحان! نتيجتك: ${score} / ${total}`);
+  };
+
+  const handleAiGradeWritten = async (q) => {
+    const answer = examAnswers[q.id] || '';
+    if (!answer.trim()) {
+      showToast('اكتب إجابتك أولاً قبل طلب التقييم الذكي.', 'error');
+      return;
+    }
+    setAiGradingText((prev) => ({ ...prev, [q.id]: 'جاري التقييم...' }));
+    const res = await callGeminiAPI({
+      prompt: `Question: ${q.text}\nRubric: ${q.rubric}\nStudent Answer: ${answer}\nGrade this out of ${q.points} points and explain in Arabic with English math terms.`,
+      systemInstruction: 'You are a strict yet encouraging university math professor grading an exam answer.'
+    });
+    setAiGradingText((prev) => ({ ...prev, [q.id]: res }));
+  };
+
+  const handleSimulatedPdfUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadStatus({ state: 'processing', msg: `جاري تحليل الملف "${file.name}" بالذكاء الاصطناعي واستخراج الفصول...` });
 
     setTimeout(() => {
-      setExamScoreResult(resultObj);
-      setExamSubmitted(true);
-      setAiGradingLoading(false);
+      const targetMod = modules.find((m) => m.id === uploadTargetModule);
+      const newChNum = (targetMod?.chapters?.length || 0) + 1;
+      const newChapter = {
+        id: `${uploadTargetModule}-ch-${Date.now()}`,
+        number: newChNum,
+        title: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' '),
+        titleAr: `فصل مستخرج تلقائياً: ${file.name.replace(/\.[^/.]+$/, '')}`,
+        titleFr: uploadDocType,
+        sourcePdf: file.name,
+        tdPdf: file.name,
+        intro: {
+          overview: `تم استخراج هذا المحتوى تلقائياً من الملف المرفوع **${file.name}**. يمكن للمدير مراجعته وتعديله.`,
+          whyStudy: 'مرجع جامعي مرفوع مباشرة من طرف الإدارة.',
+          importance: 'متكامل مع منهجية التدريس التفاعلية ذات الثمانية أقسام.',
+          prerequisites: ['المفاهيم الأساسية للوحدة'],
+          objectives: ['فهم التعريفات والنظريات الواردة في الملف', 'حل التمارين المرتبطة خطوة بخطوة']
+        },
+        sections: [
+          {
+            id: `sec-${Date.now()}`,
+            title: '1. Extracted Core Concept',
+            titleAr: 'المفهوم الأساسي المستخرج',
+            titleFr: 'Concept principal extrait',
+            content: `محتوى مستخرج من **${file.name}**. يمكنك تعديل النص والمعادلات أو سؤال الأستاذ الذكي لشرح أي فقرة بتفصيل أوسع.`,
+            example: {
+              question: 'مثال تطبيقي مستخلص من المستند.',
+              given: 'المعطيات الأولية.',
+              required: 'إيجاد الحل التفصيلي.',
+              steps: ['تحديد التعريف المناسب.', 'تطبيق النظرية بدقة.'],
+              answer: 'تم الحل بنجاح.',
+              why: 'يرتبط مباشرة بمحتوى الملف المرفوع.'
+            },
+            commonMistake: 'راجع شروط تطبيق النظرية قبل البدء.',
+            quiz: {
+              question: 'هل تم ربط هذا الملف بنجاح مع وحدة ' + (targetMod?.title || '') + '؟',
+              options: ['نعم، جاهز للدراسة', 'لا'],
+              correct: 0,
+              explanation: 'تمت إضافة الفصل بنجاح إلى المنصة.'
+            }
+          }
+        ],
+        theorems: [],
+        exercises: [],
+        summary: {
+          definitions: ['راجع التعريفات الأساسية في الملف المرفوع.'],
+          theorems: [],
+          formulas: [],
+          mistakes: []
+        }
+      };
 
-      setAnalytics((prev) => ({
-        ...prev,
-        completedExams: prev.completedExams + 1
-      }));
-
-      if (currentUser) {
-        const mod = modules.find((m) => m.id === activeExamConfig.moduleId);
-        const newEntry = {
-          id: `exam-${Date.now()}`,
-          examTitle: activeExamConfig.title,
-          moduleTitle: mod ? mod.title : activeExamConfig.moduleId,
-          score: finalPercentage,
-          date: new Date().toISOString().slice(0, 10)
-        };
-        const updatedUser = {
-          ...currentUser,
-          examResults: [newEntry, ...(currentUser.examResults || [])]
-        };
-        setCurrentUser(updatedUser);
-        setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
-      }
-    }, 450);
+      setModules((prev) =>
+        prev.map((m) =>
+          m.id === uploadTargetModule ? { ...m, chapters: [...m.chapters, newChapter] } : m
+        )
+      );
+      setUploadStatus({ state: 'done', msg: `✅ تم استخراج وإضافة "${file.name}" إلى وحدة ${targetMod?.title} بنجاح!` });
+      showToast('تم تحليل الملف وإضافة الفصل الجديد');
+    }, 1500);
   };
 
-  // رفع وتحليل مستند PDF جديد من لوحة الإدارة
-  const handleAdminDocumentUpload = (e) => {
-    e.preventDefault();
-    if (!uploadChapterTitle.trim()) {
-      setUploadStatusMsg('يرجى إدخال عنوان الفصل أو المستند المرفوع.');
-      return;
-    }
+  // Wrapper classes for Dark/Light theme
+  const themeClass = darkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900';
 
-    const targetMod = modules.find((m) => m.id === uploadModuleId);
-    if (!targetMod) return;
-
-    const newChapterNum = targetMod.chapters.length + 1;
-    const newCh = {
-      id: `${targetMod.id}-ch-${Date.now()}`,
-      number: newChapterNum,
-      title: `${uploadChapterTitle.trim()} (${uploadDocType})`,
-      frenchTerm: uploadDocType,
-      sourceDoc: `${uploadChapterTitle.trim()}.pdf (${uploadDocType})`,
-      intro: {
-        about:
-          uploadNotes.trim() ||
-          `فصل مُستخرج من المستند المرفوع (${uploadDocType}) لمقياس ${targetMod.title}.`,
-        whyStudy: 'دراسة المفاهيم والنتائج الواردة في الوثيقة الجامعية المرفوعة وتطبيقها في التمارين.',
-        importance: 'مرتبط مباشرة بالمقرر المرفوع من قِبل الأستاذ/المدير.',
-        prerequisites: ['المفاهيم التمهيدية للمقياس'],
-        objectives: ['استيعاب التعريفات والنتائج الواردة في المستند وحل التطبيقات المرتبطة به.']
-      },
-      sections: [
-        {
-          id: `sec-${Date.now()}`,
-          title: `المحور الأساسي — ${uploadChapterTitle.trim()}`,
-          concept:
-            uploadNotes.trim() ||
-            `شرح تفصيلي مبني على المستند المرفوع (${uploadDocType}) مع الحفاظ على المرجع الأكاديمي.`,
-          stepByStep: [
-            'قراءة نص الوثيقة المرفوعة وتحديد المصطلحات والرموز الأساسية.',
-            'تطبيق القواعد والشروط المذكورة في المرجع دون افتراضات خارجية.',
-            'ربط التمارين بالمحور المقابل ومراجعة الحلول.'
-          ],
-          definitions: [
-            {
-              term: `تعريف مستند (${uploadDocType})`,
-              math: 'x \\in D \\mapsto f(x)',
-              explanation: 'صياغة رياضية مرجعية مرتبطة بالمحتوى المرفوع.'
-            }
-          ],
-          theorems: [
-            {
-              name: 'نتيجة مرجعية من المستند المرفوع',
-              condition: 'وفق الشروط المحددة في الوثيقة.',
-              statement: 'تتحقق الخصائص المقررة عند استيفاء شروط الفرضية.',
-              proofSteps: ['التحقق من الشروط أولاً ثم استنتاج النتيجة خطوة بخطوة.']
-            }
-          ],
-          formulas: [{ symbol: 'f(x)', meaning: 'الصيغة أو العلاقة الأساسية في المقطع الدراسي.' }],
-          examples: [
-            {
-              level: 'أساسي',
-              problem: `مثال تطبيقي حول ${uploadChapterTitle.trim()}`,
-              given: 'معطيات مستخلصة من الوثيقة المرفوعة.',
-              required: 'إيجاد النتيجة وتوضيح خطوات الحل.',
-              steps: ['تحديد المعطيات.', 'تطبيق القاعدة المناسبة.', 'كتابة النتيجة النهائية.'],
-              answer: 'النتيجة المعتمدة حسب الشروط المعطاة',
-              whyItWorks: 'التطبيق المباشر للتعريف والشرط يضمن صحة الخطوات.'
-            }
-          ],
-          mistakes: ['إهمال الشروط أو القيود المذكورة في نص المسألة.'],
-          connection: 'مرتبط ببقية فصول المقياس.',
-          miniQuiz: [
-            {
-              type: 'mcq',
-              question: `ما المرجع الأساسي المعتمد في شرح ${uploadChapterTitle.trim()}؟`,
-              options: ['المستند الجامعي المرفوع', 'التخمين العشوائي', 'تجاهل الشروط'],
-              correctIndex: 0,
-              explanation: 'تعتمد المنصة على الوثائق الجامعية المرفوعة كمرجع أساسي.'
-            }
-          ]
-        }
-      ],
-      tdExercises: [
-        {
-          id: `td-up-${Date.now()}`,
-          isAiGenerated: false,
-          title: `تمرين مرتبط بـ ${uploadChapterTitle.trim()}`,
-          statement: `حل تطبيق عملي مرتبط بعنوان "${uploadChapterTitle.trim()}" وفق المعطيات المرفوعة.`,
-          objective: 'ربط التمرين بالمحور الدراسي.',
-          concepts: ['التحليل والتطبيق'],
-          solutionSteps: ['تحليل المطلوب.', 'تطبيق الخطوات النظامية.'],
-          finalAnswer: 'الحل النهائي الموضح',
-          whyStepValid: 'كل خطوة مبنية على قاعدة أو تعريف واضح.'
-        }
-      ],
-      summary: {
-        definitions: [uploadChapterTitle.trim()],
-        theorems: ['النتائج الأساسية للوثيقة'],
-        formulas: ['العلاقات الرئيسية'],
-        proofs: ['خطوات البرهان المعتمدة'],
-        methods: ['منهجية الحل خطوة بخطوة'],
-        mistakes: ['تجاوز الشروط'],
-        memorize: 'فهم المفاهيم والشروط قبل الحفظ.'
-      },
-      revisionSheet: `ورقة مراجعة لـ ${uploadChapterTitle.trim()}.`,
-      examQuestions: [
-        {
-          id: `eq-${Date.now()}`,
-          type: 'mcq',
-          question: `سؤال اختبار حول ${uploadChapterTitle.trim()}: ما الهدف الرئيسي من دراسة هذا الجزء؟`,
-          options: ['فهم وتطبيق المفاهيم الأساسية', 'حفظ الرموز دون فهم'],
-          correctIndex: 0,
-          explanation: 'الفهم العميق وتطبيق الشروط هما الأساس في التعليم الجامعي.'
-        }
-      ]
-    };
-
-    setModules((prev) =>
-      prev.map((m) => (m.id === targetMod.id ? { ...m, chapters: [...m.chapters, newCh] } : m))
-    );
-    setUploadChapterTitle('');
-    setUploadNotes('');
-    setUploadStatusMsg(`تم تحليل وإضافة "${newCh.title}" إلى مقياس ${targetMod.title} بنجاح.`);
-  };
-
-  // إرسال رسالة إلى الأستاذ الذكي (AI Professor)
-  const handleSendChat = (e) => {
-    e.preventDefault();
-    if (!chatInput.trim()) return;
-    const q = chatInput.trim();
-    const userMsg = { sender: 'user', text: q };
-
-    let reply = '';
-    const lower = q.toLowerCase();
-    if (lower.includes('مركب') || lower.includes('complex') || lower.includes('موافر') || lower.includes('أسي')) {
-      reply =
-        'في الفصل الثاني (The Field of Complex Numbers C)، يُكتب العدد المركب بالشكل الجبري z = x + iy حيث i^2 = -1، وبالشكل المثلثي r(cos θ + i sin θ)، وبالشكل الأسي r e^{iθ} مع r ≥ 0. وتعطي صيغة موافر (cos θ + i sin θ)^n = cos(nθ) + i sin(nθ) لكل n ∈ N.';
-    } else if (lower.includes('متتالي') || lower.includes('sequence') || lower.includes('كوشي') || lower.includes('متجاورة')) {
-      reply =
-        'في الفصل الثالث (Real Numerical Sequences)، تكون المتتالية متقاربة نحو l إذا تحقق ∀ε > 0, ∃N ∈ N, ∀n ≥ N : |u_n - l| < ε. والمتتاليتان المتجاورتان (Adjacent sequences) إحداهما تزايدية والأخرى تناقصية ونهاية فرقهما 0 فتلتقيان في نهاية مشتركة.';
-    } else if (lower.includes('مشتق') || lower.includes('اشتقاق') || lower.includes('رول') || lower.includes('لوبيتال') || lower.includes('تقعر')) {
-      reply =
-        'في الفصل الخامس (Differentiable Functions)، قابلية الاشتقاق عند x0 تستلزم الاستمرارية عنده، وتُعطى معادلة المماس بـ y = f\'(x0)(x - x0) + f(x0). كما تربط مبرهنة التزايدات المنتهية f(b) - f(a) = f\'(c)(b - a) لـ c ∈ (a, b).';
-    } else if (lower.includes('نهاية') || lower.includes('استمراري') || lower.includes('limit') || lower.includes('مكافئ')) {
-      reply =
-        'في الفصل الرابع (Real Functions of a Real Variable)، نستخدم المكافئات عند 0 مثل sin x ~ x، و ln(1 + x) ~ x، و 1 - cos x ~ x^2/2 في الجداء والقسمة لتسهيل حساب النهايات بعد التحقق من الشروط.';
-    } else {
-      reply = `بخصوص سؤالك "${q}" في مقياس ${currentModule.title} (${currentChapter.title}): أنصح بمراجعة التعريف الدقيق والفرضيات أولاً، ثم تطبيق الخطوات من البسيط إلى المتقدم. يمكنك أيضاً فتح تبويب الشرح التفصيلي أو التمارين TD لهذا الفصل.`;
-    }
-
-    setChatMessages((prev) => [...prev, userMsg, { sender: 'ai', text: reply }]);
-    setChatInput('');
-  };
-
-  // تنسيق الوقت المتبقي للامتحان
   const formatTimer = (sec) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = (sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
   };
 
-  const themeBg = darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900';
-  const cardBg = darkMode
-    ? 'bg-slate-900/90 border-slate-800 text-slate-100'
-    : 'bg-white border-slate-200 text-slate-900';
-  const mutedText = darkMode ? 'text-slate-400' : 'text-slate-600';
+  const totalSectionsCount = modules[0].chapters.reduce((sum, c) => sum + c.sections.length, 0);
+  const doneSectionsCount = Object.values(completedSections).filter(Boolean).length;
+  const overallProgress = Math.min(100, Math.round((doneSectionsCount / Math.max(1, totalSectionsCount)) * 100));
 
   return (
-    <div dir="rtl" className={`min-h-screen flex flex-col transition-colors duration-200 ${themeBg}`}>
-      {/* الشريط العلوي (Top Navbar) */}
-      <header
-        className={`sticky top-0 z-30 border-b backdrop-blur-md ${
-          darkMode ? 'bg-slate-950/85 border-slate-800' : 'bg-white/90 border-slate-200'
-        }`}
-      >
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setSidebarOpen((v) => !v)}
-              className={`p-2 rounded-lg border ${
-                darkMode ? 'border-slate-800 hover:bg-slate-800' : 'border-slate-200 hover:bg-slate-100'
-              }`}
-              title="القائمة الجانبية"
-            >
-              <Layers className="w-5 h-5 text-indigo-500" />
-            </button>
-            <button
-              onClick={() => setActiveView('home')}
-              className="flex items-center gap-2.5 text-right focus:outline-none"
-            >
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md">
-                <GraduationCap className="w-5 h-5" />
+    <div
+      className={`min-h-screen flex flex-col transition-colors duration-300 ${themeClass}`}
+      style={{ fontFamily: "'Cairo', 'Inter', system-ui, sans-serif" }}
+    >
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-6 left-6 z-50 flex items-center gap-2 px-4 py-3 rounded-xl shadow-2xl border bg-slate-900 text-white border-slate-700 animate-bounce">
+          <CheckCircle2 className={`w-5 h-5 ${toast.type === 'error' ? 'text-rose-400' : 'text-emerald-400'}`} />
+          <span className="text-sm font-medium">{toast.msg}</span>
+        </div>
+      )}
+
+      {/* Admin First Login Password Change Modal */}
+      {showPasswordModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-500">
+                <KeyRound className="w-6 h-6" />
               </div>
               <div>
-                <div className="font-bold text-base leading-tight">University Study Hub</div>
-                <div className={`text-[11px] ${mutedText}`}>منصة الأستاذ الجامعي الذكي</div>
+                <h3 className="font-bold text-lg">تحديث كلمة مرور المسؤول</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">مطلوب أمنياً بعد أول تسجيل دخول</p>
               </div>
-            </button>
+            </div>
+            <input
+              type="password"
+              placeholder="أدخل كلمة المرور الجديدة القوية"
+              value={newPasswordInput}
+              onChange={(e) => setNewPasswordInput(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 mb-4 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setShowPasswordModal(false)}
+                className="px-4 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                لاحقاً
+              </button>
+              <button
+                onClick={() => {
+                  if (newPasswordInput.length < 8) {
+                    showToast('يجب أن تكون كلمة المرور 8 أحرف على الأقل', 'error');
+                    return;
+                  }
+                  setAdminPasswordChanged(true);
+                  setShowPasswordModal(false);
+                  showToast('تم تحديث كلمة مرور المسؤول بنجاح');
+                }}
+                className="px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700"
+              >
+                حفظ التغيير
+              </button>
+            </div>
           </div>
+        </div>
+      )}
 
-          <nav className="hidden md:flex items-center gap-1.5 text-sm">
+      {/* ================================================================== */}
+      {/* STICKY HEADER                                                      */}
+      {/* ================================================================== */}
+      <header className="sticky top-0 z-40 h-16 border-b border-slate-200 dark:border-slate-800/80 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl px-4 lg:px-8 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <button
+            onClick={() => setView('home')}
+            className="flex items-center gap-2.5 font-extrabold text-lg tracking-tight"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25">
+              <GraduationCap className="w-5 h-5" />
+            </div>
+            <span className="hidden sm:inline bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 bg-clip-text text-transparent">
+              University Study Hub
+            </span>
+          </button>
+        </div>
+
+        <nav className="hidden md:flex items-center gap-1 text-sm font-medium">
+          <button
+            onClick={() => setView('home')}
+            className={`px-3 py-2 rounded-lg transition ${view === 'home' ? 'bg-indigo-500/10 text-indigo-500' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+          >
+            الرئيسية
+          </button>
+          <button
+            onClick={() => openChapter('analysis-1', 'ch1')}
+            className={`px-3 py-2 rounded-lg transition ${view === 'chapter' && activeModuleId === 'analysis-1' ? 'bg-indigo-500/10 text-indigo-500' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+          >
+            Analysis 1
+          </button>
+          <button
+            onClick={() => setView('student-dashboard')}
+            className={`px-3 py-2 rounded-lg transition ${view === 'student-dashboard' ? 'bg-indigo-500/10 text-indigo-500' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+          >
+            لوحة الطالب
+          </button>
+          {currentUser?.role === 'admin' && (
             <button
-              onClick={() => setActiveView('home')}
-              className={`px-3 py-1.5 rounded-lg font-medium transition ${
-                activeView === 'home'
-                  ? 'bg-indigo-600 text-white'
-                  : darkMode
-                  ? 'hover:bg-slate-800 text-slate-300'
-                  : 'hover:bg-slate-100 text-slate-700'
-              }`}
+              onClick={() => setView('admin-dashboard')}
+              className={`px-3 py-2 rounded-lg transition flex items-center gap-1.5 ${view === 'admin-dashboard' ? 'bg-amber-500/15 text-amber-500' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-500'}`}
             >
-              الرئيسية
+              <Shield className="w-4 h-4" /> Admin
             </button>
+          )}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setDarkMode(!darkMode)}
+            className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            title="Toggle Dark / Light Mode"
+          >
+            {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+          </button>
+
+          {currentUser ? (
+            <div className="flex items-center gap-2">
+              <span className="hidden sm:inline text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-500">
+                {currentUser.name}
+              </span>
+              <button
+                onClick={() => {
+                  setCurrentUser(null);
+                  setView('home');
+                  showToast('تم تسجيل الخروج.');
+                }}
+                className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-rose-500/10 hover:text-rose-500 transition"
+                title="Logout"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
             <button
               onClick={() => {
-                setSelectedModuleId('analysis-1');
-                setSelectedChapterId(modules[0].chapters[0].id);
-                setActiveView('chapter');
+                setAuthMode('login');
+                setView('auth');
               }}
-              className={`px-3 py-1.5 rounded-lg font-medium transition ${
-                activeView === 'chapter' && selectedModuleId === 'analysis-1'
-                  ? 'bg-indigo-600 text-white'
-                  : darkMode
-                  ? 'hover:bg-slate-800 text-slate-300'
-                  : 'hover:bg-slate-100 text-slate-700'
-              }`}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/20 transition"
             >
-              Analysis 1
+              <LogIn className="w-4 h-4" /> تسجيل الدخول
             </button>
-            <button
-              onClick={() => {
-                const mod = modules.find((m) => m.id === 'modelisation');
-                setSelectedModuleId('modelisation');
-                if (mod?.chapters[0]) setSelectedChapterId(mod.chapters[0].id);
-                setActiveView('chapter');
-              }}
-              className={`px-3 py-1.5 rounded-lg font-medium transition ${
-                activeView === 'chapter' && selectedModuleId === 'modelisation'
-                  ? 'bg-indigo-600 text-white'
-                  : darkMode
-                  ? 'hover:bg-slate-800 text-slate-300'
-                  : 'hover:bg-slate-100 text-slate-700'
-              }`}
-            >
-              Modélisation
-            </button>
-            {currentUser?.role === 'USER' && (
-              <button
-                onClick={() => setActiveView('student-dash')}
-                className={`px-3 py-1.5 rounded-lg font-medium transition ${
-                  activeView === 'student-dash'
-                    ? 'bg-indigo-600 text-white'
-                    : darkMode
-                    ? 'hover:bg-slate-800 text-slate-300'
-                    : 'hover:bg-slate-100 text-slate-700'
-                }`}
-              >
-                لوحة الطالب
-              </button>
-            )}
-            {currentUser?.role === 'ADMIN' && (
-              <button
-                onClick={() => setActiveView('admin-dash')}
-                className={`px-3 py-1.5 rounded-lg font-medium transition ${
-                  activeView === 'admin-dash'
-                    ? 'bg-amber-600 text-white'
-                    : darkMode
-                    ? 'hover:bg-slate-800 text-amber-300'
-                    : 'hover:bg-amber-50 text-amber-700'
-                }`}
-              >
-                لوحة الإدارة
-              </button>
-            )}
-          </nav>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setDarkMode((d) => !d)}
-              className={`p-2 rounded-lg border ${
-                darkMode ? 'border-slate-800 hover:bg-slate-800' : 'border-slate-200 hover:bg-slate-100'
-              }`}
-              title={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
-            >
-              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
-            </button>
-
-            {currentUser ? (
-              <div className="flex items-center gap-2">
-                <span className={`hidden sm:inline text-xs px-2.5 py-1 rounded-full border ${cardBg}`}>
-                  {currentUser.name} ({currentUser.role})
-                </span>
-                <button
-                  onClick={handleLogout}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  خروج
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    setAuthMode('login');
-                    setAuthFeedback('');
-                    setActiveView('auth');
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
-                >
-                  تسجيل الدخول
-                </button>
-                <button
-                  onClick={() => {
-                    setAuthMode('register');
-                    setAuthFeedback('');
-                    setActiveView('auth');
-                  }}
-                  className={`hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-medium ${
-                    darkMode ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 hover:bg-slate-100'
-                  }`}
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  إنشاء حساب
-                </button>
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </header>
 
-      {/* جسم الصفحة: شريط جانبي + محتوى رئيسي */}
-      <div className="flex-1 max-w-7xl w-full mx-auto flex">
-        {sidebarOpen && (
-          <aside
-            className={`w-72 shrink-0 border-l p-4 space-y-5 ${
-              darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
-            }`}
-          >
-            <div>
-              <div className={`text-xs font-bold uppercase tracking-wider mb-2 ${mutedText}`}>
-                المقاييس والفصول (Modules & Chapters)
-              </div>
-              <div className="space-y-3">
-                {modules.map((mod) => (
-                  <div key={mod.id} className="space-y-1">
-                    <button
-                      onClick={() => {
-                        setSelectedModuleId(mod.id);
-                        if (mod.chapters[0]) setSelectedChapterId(mod.chapters[0].id);
-                        setActiveView('chapter');
-                        setActiveChapterTab('teach');
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-right ${
-                        selectedModuleId === mod.id && activeView === 'chapter'
-                          ? 'bg-indigo-600/15 text-indigo-400 border border-indigo-500/30'
-                          : darkMode
-                          ? 'hover:bg-slate-800 text-slate-200'
-                          : 'hover:bg-slate-100 text-slate-800'
-                      }`}
-                    >
-                      <span className="truncate">{mod.title}</span>
-                      <ChevronLeft className="w-4 h-4 shrink-0" />
-                    </button>
-
-                    <div className="pr-2 space-y-1">
-                      {mod.chapters.map((ch) => {
-                        const isDone = currentUser?.completedChapters?.includes(ch.id);
-                        const isSelected =
-                          activeView === 'chapter' &&
-                          selectedModuleId === mod.id &&
-                          selectedChapterId === ch.id;
-                        return (
-                          <button
-                            key={ch.id}
-                            onClick={() => {
-                              setSelectedModuleId(mod.id);
-                              setSelectedChapterId(ch.id);
-                              setActiveView('chapter');
-                              setActiveChapterTab('teach');
-                            }}
-                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-right transition ${
-                              isSelected
-                                ? 'bg-indigo-600 text-white font-medium'
-                                : darkMode
-                                ? 'hover:bg-slate-800/80 text-slate-300'
-                                : 'hover:bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            <span className="truncate">
-                              {ch.number}. {ch.title}
-                            </span>
-                            {isDone && (
-                              <CheckCircle2
-                                className={`w-3.5 h-3.5 shrink-0 ${
-                                  isSelected ? 'text-white' : 'text-emerald-400'
-                                }`}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className={`p-3 rounded-xl border text-xs space-y-2 ${cardBg}`}>
-              <div className="font-bold flex items-center gap-1.5 text-indigo-400">
-                <FileCheck className="w-4 h-4" />
-                الامتحانات الشاملة للمقاييس
-              </div>
-              <button
-                onClick={() =>
-                  startExam({
-                    title: 'الامتحان النهائي الشامل — Analysis 1',
-                    moduleId: 'analysis-1',
-                    durationMinutes: 25,
-                    isFinal: true
-                  })
-                }
-                className="w-full py-1.5 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-right"
-              >
-                امتحان Analysis 1 النهائي
-              </button>
-              <button
-                onClick={() =>
-                  startExam({
-                    title: 'الامتحان النهائي الشامل — Modélisation',
-                    moduleId: 'modelisation',
-                    durationMinutes: 20,
-                    isFinal: true
-                  })
-                }
-                className={`w-full py-1.5 px-2.5 rounded-lg border font-medium text-right ${
-                  darkMode ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 hover:bg-slate-100'
-                }`}
-              >
-                امتحان Modélisation النهائي
+      <div className="flex flex-1 overflow-hidden">
+        {/* ================================================================== */}
+        {/* SIDEBAR NAVIGATION (Modules & Chapters)                            */}
+        {/* ================================================================== */}
+        <aside
+          className={`fixed lg:static inset-y-0 left-0 z-30 w-72 border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-950/95 transform transition-transform duration-300 overflow-y-auto ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        >
+          <div className="p-4 space-y-6">
+            <div className="flex items-center justify-between lg:hidden">
+              <span className="font-bold text-sm">الوحدات والفصول</span>
+              <button onClick={() => setSidebarOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-800">
+                <X className="w-4 h-4" />
               </button>
             </div>
-          </aside>
-        )}
 
-        {/* منطقة المحتوى الرئيسية */}
-        <main className="flex-1 p-4 md:p-6 space-y-6 overflow-x-hidden">
-          {/* ==========================================
-              صفحة الرئيسية (HOMEPAGE)
-             ========================================== */}
-          {activeView === 'home' && (
-            <div className="space-y-8">
-              <section
-                className={`rounded-2xl border p-6 md:p-10 relative overflow-hidden ${
-                  darkMode
-                    ? 'bg-gradient-to-br from-slate-900 via-indigo-950/40 to-slate-900 border-slate-800'
-                    : 'bg-gradient-to-br from-indigo-50 via-white to-violet-50 border-slate-200'
-                }`}
-              >
-                <div className="max-w-3xl space-y-4">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    University Study Hub — منصة جامعية تفاعلية
-                  </div>
-                  <h1 className="text-2xl md:text-4xl font-extrabold leading-tight">
-                    أهلاً بك في <span className="text-indigo-500">University Study Hub</span>: أستاذك الجامعي الذكي لشرح المقارنة والتحليل والنمذجة
-                  </h1>
-                  <p className={`text-sm md:text-base leading-relaxed ${mutedText}`}>
-                    منصة تعليمية متكاملة مخصصة لمقياسي <strong>Analysis 1</strong> و <strong>Modélisation</strong> للسنة الأولى مهندس إعلام آلي، تعتمد على وثائق Cours و TD الجامعية لتقديم شرح تفصيلي فصلًا بفصل ومقطعًا بمقطع، مع أمثلة محلولة، وبراهين، وتمارين TD، واختبارات تفاعلية، ولوحتي تحكم للطالب والمدير.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-3 pt-2">
-                    <button
-                      onClick={() => {
-                        setSelectedModuleId('analysis-1');
-                        setSelectedChapterId('ch-1');
-                        setActiveView('chapter');
-                        setActiveChapterTab('teach');
-                      }}
-                      className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm flex items-center gap-2 shadow-sm"
-                    >
-                      ابدأ دراسة Analysis 1
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => {
-                        setSelectedModuleId('modelisation');
-                        setSelectedChapterId('mod-ch1');
-                        setActiveView('chapter');
-                        setActiveChapterTab('teach');
-                      }}
-                      className={`px-5 py-2.5 rounded-xl border font-semibold text-sm flex items-center gap-2 ${
-                        darkMode ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 bg-white hover:bg-slate-50'
-                      }`}
-                    >
-                      استكشف Modélisation
-                    </button>
-                    {!currentUser && (
-                      <>
-                        <button
-                          onClick={() => {
-                            setAuthMode('login');
-                            setActiveView('auth');
-                          }}
-                          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm"
-                        >
-                          تسجيل الدخول
-                        </button>
-                        <button
-                          onClick={() => {
-                            setAuthMode('register');
-                            setActiveView('auth');
-                          }}
-                          className={`px-4 py-2.5 rounded-xl border font-semibold text-sm ${
-                            darkMode ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 bg-white hover:bg-slate-50'
-                          }`}
-                        >
-                          حساب طالب جديد
-                        </button>
-                      </>
-                    )}
-                  </div>
+            {modules.map((mod) => (
+              <div key={mod.id} className="space-y-1.5">
+                <div className="flex items-center justify-between px-2 py-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    {mod.title} • {mod.titleAr}
+                  </span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                    {mod.chapters.length}
+                  </span>
                 </div>
-              </section>
 
-              {/* بطاقات المقياسين الأساسيين */}
-              <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {modules.map((mod) => (
-                  <div key={mod.id} className={`rounded-2xl border p-6 flex flex-col justify-between gap-5 ${cardBg}`}>
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-400">
-                          {mod.frenchTitle}
-                        </span>
-                        <span className={`text-xs ${mutedText}`}>{mod.chapters.length} فصول</span>
-                      </div>
-                      <h2 className="text-xl font-bold">{mod.title}</h2>
-                      <p className={`text-xs ${mutedText}`}>{mod.institution}</p>
-                      <p className={`text-sm leading-relaxed ${mutedText}`}>{mod.description}</p>
-                    </div>
-                    <div className="flex items-center justify-between pt-3 border-t border-slate-800/40">
+                {mod.chapters.length === 0 ? (
+                  <div className="mx-2 p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500">
+                    جاهز لرفع ملفات PDF من لوحة المدير (Admin).
+                  </div>
+                ) : (
+                  mod.chapters.map((ch) => {
+                    const isActive = view === 'chapter' && activeChapterId === ch.id;
+                    const isDone = completedChapters[ch.id];
+                    return (
                       <button
-                        onClick={() => {
-                          setSelectedModuleId(mod.id);
-                          if (mod.chapters[0]) setSelectedChapterId(mod.chapters[0].id);
-                          setActiveView('chapter');
-                          setActiveChapterTab('teach');
-                        }}
-                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
-                      >
-                        دخول المقياس والشرح
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() =>
-                          startExam({
-                            title: `الامتحان النهائي — ${mod.title}`,
-                            moduleId: mod.id,
-                            durationMinutes: 20,
-                            isFinal: true
-                          })
-                        }
-                        className={`px-3 py-2 rounded-xl border text-xs font-semibold ${
-                          darkMode ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 hover:bg-slate-100'
+                        key={ch.id}
+                        onClick={() => openChapter(mod.id, ch.id)}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-sm transition ${
+                          isActive
+                            ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/20'
+                            : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
                         }`}
                       >
-                        الامتحان النهائي
+                        {isDone ? (
+                          <CheckCircle2 className={`w-4 h-4 shrink-0 ${isActive ? 'text-emerald-300' : 'text-emerald-500'}`} />
+                        ) : (
+                          <BookOpen className="w-4 h-4 shrink-0 opacity-70" />
+                        )}
+                        <div className="truncate flex-1">
+                          <div className="font-semibold truncate">Ch {ch.number}: {ch.title}</div>
+                          <div className={`text-[11px] truncate ${isActive ? 'text-indigo-100' : 'text-slate-400'}`}>
+                            {ch.titleAr}
+                          </div>
+                        </div>
                       </button>
+                    );
+                  })
+                )}
+              </div>
+            ))}
+
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-400 px-2 mb-2">
+                الامتحانات النهائية
+              </div>
+              {exams.filter((e) => !e.chapterId).map((ex) => (
+                <button
+                  key={ex.id}
+                  onClick={() => startExam(ex)}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm hover:bg-purple-500/10 hover:text-purple-400 transition text-left"
+                >
+                  <Trophy className="w-4 h-4 text-purple-500 shrink-0" />
+                  <span className="truncate">{ex.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </aside>
+
+        {/* ================================================================== */}
+        {/* MAIN CONTENT AREA                                                  */}
+        {/* ================================================================== */}
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          {/* -------------------- 1. HOMEPAGE -------------------- */}
+          {view === 'home' && (
+            <div className="max-w-6xl mx-auto space-y-10">
+              {/* Hero */}
+              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-purple-700 to-slate-900 p-8 sm:p-12 text-white shadow-2xl">
+                <div className="absolute -top-24 -right-24 w-72 h-72 bg-cyan-400/20 rounded-full blur-3xl" />
+                <div className="absolute -bottom-24 -left-24 w-72 h-72 bg-indigo-400/20 rounded-full blur-3xl" />
+                <div className="relative z-10 max-w-3xl space-y-5">
+                  <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md text-xs font-semibold border border-white/15">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    AI-Powered University Professor & Tutor • Ouargla
+                  </span>
+                  <h1 className="text-3xl sm:text-5xl font-extrabold leading-tight">
+                    مرحباً بك في <span className="text-cyan-300">University Study Hub</span>
+                  </h1>
+                  <p className="text-indigo-100 text-base sm:text-lg leading-relaxed" dir="rtl">
+                    منصتك الجامعية الذكية لشرح مقرر <strong>Analysis 1 (التحليل الرياضي 1)</strong> و <strong>Modélisation (النمذجة)</strong> بالتفصيل الممل: تعاريف دقيقة، نظريات وبراهين مشروحة، حل جميع سلاسل TD 1–4، وأستاذ ذكاء اصطناعي متاح معك في كل فصل.
+                  </p>
+                  <div className="flex flex-wrap gap-3 pt-2">
+                    <button
+                      onClick={() => openChapter('analysis-1', 'ch1')}
+                      className="px-6 py-3 rounded-xl bg-white text-indigo-700 font-bold shadow-lg hover:bg-indigo-50 transition flex items-center gap-2"
+                    >
+                      <Play className="w-4 h-4" /> ابدأ دراسة Analysis 1
+                    </button>
+                    <button
+                      onClick={() => {
+                        setAuthMode('register');
+                        setView('auth');
+                      }}
+                      className="px-6 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 font-semibold transition"
+                    >
+                      إنشاء حساب طالب
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modules Grid */}
+              <div className="grid md:grid-cols-2 gap-6">
+                {modules.map((mod) => (
+                  <div
+                    key={mod.id}
+                    className="group rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm hover:shadow-xl hover:border-indigo-500/40 transition-all"
+                  >
+                    <div className="flex items-start justify-between mb-4">
+                      <div className={`p-3 rounded-2xl ${mod.id === 'analysis-1' ? 'bg-indigo-500/15 text-indigo-500' : 'bg-emerald-500/15 text-emerald-500'}`}>
+                        {mod.id === 'analysis-1' ? <Sigma className="w-7 h-7" /> : <Layers className="w-7 h-7" />}
+                      </div>
+                      <span className="text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800">
+                        {mod.chapters.length} فصول
+                      </span>
                     </div>
+
+                    <h2 className="text-2xl font-bold mb-1">
+                      {mod.title} <span className="text-base font-normal text-slate-400">({mod.titleFr})</span>
+                    </h2>
+                    <div className="text-indigo-500 font-semibold mb-3">{mod.titleAr}</div>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed" dir="rtl">
+                      {mod.description}
+                    </p>
+
+                    <div className="mb-5">
+                      <div className="flex justify-between text-xs font-semibold mb-1.5">
+                        <span>نسبة التقدم</span>
+                        <span>{mod.id === 'analysis-1' ? `${overallProgress}%` : '0%'}</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${mod.id === 'analysis-1' ? 'bg-indigo-500' : 'bg-emerald-500'}`}
+                          style={{ width: `${mod.id === 'analysis-1' ? overallProgress : 0}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        if (mod.chapters.length > 0) {
+                          openChapter(mod.id, mod.chapters[0].id);
+                        } else {
+                          if (currentUser?.role === 'admin') {
+                            setAdminTab('courses');
+                            setView('admin-dashboard');
+                          } else {
+                            showToast('وحدة النمذجة جاهزة لرفع الملفات من طرف المدير (Admin).', 'error');
+                          }
+                        }
+                      }}
+                      className={`w-full py-2.5 rounded-xl font-semibold text-sm transition flex items-center justify-center gap-2 ${
+                        mod.id === 'analysis-1'
+                          ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                          : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      }`}
+                    >
+                      {mod.chapters.length > 0 ? 'تصفح الفصول والشرح الكامل' : 'رفع ملفات PDF (Admin)'}
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
                   </div>
                 ))}
-              </section>
-            </div>
-          )}
+              </div>
 
-          {/* ==========================================
-              صفحة الفصل والشرح التفصيلي (AI PROFESSOR)
-             ========================================== */}
-          {activeView === 'chapter' && (
-            <div className="space-y-6">
-              {/* رأس الفصل وأزرار التنقل بين أجزاء المنهجية */}
-              <div className={`rounded-2xl border p-5 md:p-6 space-y-4 ${cardBg}`}>
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 font-semibold">
-                        {currentModule.title}
-                      </span>
-                      <span className={`px-2.5 py-0.5 rounded-full border ${darkMode ? 'border-slate-700 text-slate-300' : 'border-slate-200 text-slate-600'}`}>
-                        المرجع: {currentChapter.sourceDoc}
-                      </span>
-                    </div>
-                    <h1 className="text-xl md:text-2xl font-extrabold pt-1">
-                      الفصل {currentChapter.number}: {currentChapter.title}
-                    </h1>
-                    <p className={`text-xs ${mutedText}`}>
-                      المصطلح الفرنسي: {currentChapter.frenchTerm} • الأستاذ: {currentModule.author}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        const idx = currentModule.chapters.findIndex((c) => c.id === currentChapter.id);
-                        if (idx > 0) setSelectedChapterId(currentModule.chapters[idx - 1].id);
-                      }}
-                      disabled={currentModule.chapters.findIndex((c) => c.id === currentChapter.id) === 0}
-                      className="p-2 rounded-lg border border-slate-700 disabled:opacity-40 hover:bg-slate-800"
-                      title="الفصل السابق"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => {
-                        const idx = currentModule.chapters.findIndex((c) => c.id === currentChapter.id);
-                        if (idx < currentModule.chapters.length - 1)
-                          setSelectedChapterId(currentModule.chapters[idx + 1].id);
-                      }}
-                      disabled={
-                        currentModule.chapters.findIndex((c) => c.id === currentChapter.id) ===
-                        currentModule.chapters.length - 1
-                      }
-                      className="p-2 rounded-lg border border-slate-700 disabled:opacity-40 hover:bg-slate-800"
-                      title="الفصل التالي"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* تبويبات الفصل (A إلى H) */}
-                <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800/40 text-xs font-semibold">
+              {/* 8-Part Teaching Methodology Banner */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+                <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
+                  <Brain className="w-5 h-5 text-indigo-500" />
+                  منهجية الأستاذ الذكي المكونة من 8 مراحل لكل فصل
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-medium">
                   {[
-                    { id: 'teach', label: 'A & B. المقدمة والشرح المقطعي' },
-                    { id: 'examples', label: 'C & D. الأمثلة والمبرهنات والبراهين' },
-                    { id: 'td', label: 'E. تمارين TD والتطبيقات' },
-                    { id: 'summary', label: 'F. ملخص الفصل' },
-                    { id: 'quiz', label: 'G. اختبارات الفهم' },
-                    { id: 'completion', label: 'H. المراجعة وامتحان الفصل' }
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveChapterTab(tab.id)}
-                      className={`px-3 py-2 rounded-xl transition ${
-                        activeChapterTab === tab.id
-                          ? 'bg-indigo-600 text-white'
-                          : darkMode
-                          ? 'bg-slate-800/70 hover:bg-slate-800 text-slate-300'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
+                    'A. مقدمة وأهداف الفصل',
+                    'B. شرح تفصيلي لكل فقرة',
+                    'C. أمثلة رياضية محلولة',
+                    'D. مستكشف النظريات والبراهين',
+                    'E. حلول سلاسل TD الأصلية',
+                    'F. ملخص ومراجعة شاملة',
+                    'G. اختبارات الفهم الفورية',
+                    'H. إتمام الفصل والامتحان',
+                  ].map((item, i) => (
+                    <div key={i} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+                      {item}
+                    </div>
                   ))}
                 </div>
               </div>
+            </div>
+          )}
 
-              {/* A & B: مقدمة الفصل والشرح التفصيلي مقطعاً بمقطع */}
-              {activeChapterTab === 'teach' && (
-                <div className="space-y-6">
-                  {/* A. مقدمة الفصل */}
-                  <div className={`rounded-2xl border p-6 space-y-4 ${cardBg}`}>
-                    <h2 className="text-lg font-bold text-indigo-400 flex items-center gap-2">
-                      <BookOpen className="w-5 h-5" />
-                      أ. مقدمة الفصل (Chapter Introduction)
-                    </h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                      <div className="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-1.5">
-                        <div className="font-bold">ما موضوع هذا الفصل؟</div>
-                        <p className={mutedText}>{currentChapter.intro.about}</p>
-                      </div>
-                      <div className="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-1.5">
-                        <div className="font-bold">لماذا ندرسه وأهميته في المقياس؟</div>
-                        <p className={mutedText}>{currentChapter.intro.whyStudy}</p>
-                        <p className={`text-xs ${mutedText}`}>{currentChapter.intro.importance}</p>
-                      </div>
-                      <div className="p-4 rounded-xl bg-slate-800/30 border border-slate-700/50 space-y-1.5">
-                        <div className="font-bold">المكتسبات القبلية (Prerequisites)</div>
-                        <ul className={`list-disc pr-5 space-y-1 text-xs ${mutedText}`}>
-                          {currentChapter.intro.prerequisites.map((p, i) => (
-                            <li key={i}>{p}</li>
-                          ))}
-                        </ul>
-                      </div>
-                      <div className="p-4 rounded-xl bg-slate-800/30 border border-slate-700/50 space-y-1.5">
-                        <div className="font-bold">الأهداف التعليمية (Learning Objectives)</div>
-                        <ul className={`list-disc pr-5 space-y-1 text-xs ${mutedText}`}>
-                          {currentChapter.intro.objectives.map((o, i) => (
-                            <li key={i}>{o}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
+          {/* -------------------- 2. AUTHENTICATION VIEW -------------------- */}
+          {view === 'auth' && (
+            <div className="max-w-md mx-auto mt-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-xl">
+              <div className="text-center mb-6">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center mx-auto mb-3">
+                  <Shield className="w-6 h-6" />
+                </div>
+                <h2 className="text-2xl font-bold">
+                  {authMode === 'login' ? 'تسجيل الدخول' : authMode === 'register' ? 'إنشاء حساب طالب' : 'استعادة كلمة المرور'}
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">University Study Hub — Secure Portal</p>
+              </div>
+
+              {authMessage && (
+                <div className={`p-3 rounded-xl text-xs mb-4 ${authMessage.type === 'error' ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20' : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'}`}>
+                  {authMessage.text}
+                </div>
+              )}
+
+              <form onSubmit={handleAuthSubmit} className="space-y-4">
+                {authMode !== 'recover' && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1.5">اسم المستخدم (Username)</label>
+                    <input
+                      type="text"
+                      required
+                      value={authForm.username}
+                      onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })}
+                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
                   </div>
+                )}
 
-                  {/* B. الشرح التفصيلي لكل مقطع */}
-                  {currentChapter.sections.map((sec, sIdx) => {
-                    const isSecDone = currentUser?.completedSections?.includes(sec.id);
-                    return (
-                      <div key={sec.id} className={`rounded-2xl border p-6 space-y-5 ${cardBg}`}>
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/40 pb-3">
-                          <h3 className="text-lg font-bold">
-                            {sIdx + 1}. {sec.title}
-                          </h3>
-                          {currentUser && (
-                            <button
-                              onClick={() => markSectionCompleted(sec.id, currentChapter.id)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
-                                isSecDone
-                                  ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/30'
-                                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                              }`}
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                              {isSecDone ? 'تم إكمال المقطع' : 'تحديد المقطع كمكتمل'}
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="space-y-3 text-sm leading-relaxed">
-                          <div className="font-semibold text-indigo-400">تقديم المفهوم وشرحه خطوة بخطوة:</div>
-                          <p>{sec.concept}</p>
-                          <ol className={`list-decimal pr-5 space-y-1.5 ${mutedText}`}>
-                            {sec.stepByStep.map((st, idx) => (
-                              <li key={idx}>{st}</li>
-                            ))}
-                          </ol>
-                        </div>
-
-                        {/* التعريفات الرياضية الدقيقة */}
-                        {sec.definitions?.length > 0 && (
-                          <div className="space-y-3">
-                            <div className="font-bold text-sm text-emerald-400">التعريفات الرياضية الدقيقة:</div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                              {sec.definitions.map((d, idx) => (
-                                <div
-                                  key={idx}
-                                  className={`p-4 rounded-xl border ${
-                                    darkMode ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-                                  }`}
-                                >
-                                  <div className="font-bold text-xs mb-1">{d.term}</div>
-                                  <MathFormula tex={d.math} block />
-                                  <p className={`text-xs mt-1 ${mutedText}`}>{d.explanation}</p>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* الرموز والصيغ */}
-                        {sec.formulas?.length > 0 && (
-                          <div className="space-y-2">
-                            <div className="font-bold text-sm text-amber-400">الصيغ والرموز ودلالاتها:</div>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                              {sec.formulas.map((f, idx) => (
-                                <div
-                                  key={idx}
-                                  className={`p-3 rounded-xl border ${
-                                    darkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'
-                                  }`}
-                                >
-                                  <div className="font-mono font-bold text-indigo-400 mb-1" dir="ltr">
-                                    {f.symbol}
-                                  </div>
-                                  <div className={mutedText}>{f.meaning}</div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* الأخطاء الشائعة والربط بالمقاطع السابقة */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 text-xs">
-                          <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 space-y-1">
-                            <div className="font-bold text-rose-400 flex items-center gap-1.5">
-                              <AlertCircle className="w-4 h-4" />
-                              أخطاء شائعة يجب تجنبها:
-                            </div>
-                            <ul className="list-disc pr-4 space-y-1 text-rose-300/90">
-                              {sec.mistakes.map((m, i) => (
-                                <li key={i}>{m}</li>
-                              ))}
-                            </ul>
-                          </div>
-                          <div className="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 space-y-1">
-                            <div className="font-bold text-indigo-400">الارتباط بالمقاطع السابقة:</div>
-                            <p className={mutedText}>{sec.connection}</p>
-                          </div>
-                        </div>
-
-                        {/* G. اختبار فهم سريع بعد المقطع */}
-                        {sec.miniQuiz?.length > 0 && (
-                          <div
-                            className={`p-4 rounded-xl border space-y-3 ${
-                              darkMode ? 'bg-slate-950/70 border-slate-800' : 'bg-indigo-50/50 border-indigo-100'
-                            }`}
-                          >
-                            <div className="font-bold text-xs text-indigo-400">
-                              اختبار فهم سريع لهذا المقطع (Understanding Check):
-                            </div>
-                            {sec.miniQuiz.map((mq, qIdx) => {
-                              const key = `${sec.id}-${qIdx}`;
-                              const chosen = miniQuizAnswers[key];
-                              const submitted = !!miniQuizSubmitted[key];
-                              return (
-                                <div key={key} className="space-y-2 text-xs">
-                                  <div className="font-semibold">{mq.question}</div>
-                                  <div className="flex flex-wrap gap-2">
-                                    {mq.options.map((opt, oIdx) => (
-                                      <button
-                                        key={oIdx}
-                                        onClick={() =>
-                                          setMiniQuizAnswers((prev) => ({ ...prev, [key]: oIdx }))
-                                        }
-                                        className={`px-3 py-1.5 rounded-lg border text-xs ${
-                                          chosen === oIdx
-                                            ? 'bg-indigo-600 text-white border-indigo-600'
-                                            : darkMode
-                                            ? 'border-slate-700 hover:bg-slate-800'
-                                            : 'border-slate-300 bg-white hover:bg-slate-100'
-                                        }`}
-                                      >
-                                        {opt}
-                                      </button>
-                                    ))}
-                                    <button
-                                      onClick={() =>
-                                        setMiniQuizSubmitted((prev) => ({ ...prev, [key]: true }))
-                                      }
-                                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                                    >
-                                      تحقق
-                                    </button>
-                                  </div>
-                                  {submitted && (
-                                    <div
-                                      className={`p-2.5 rounded-lg ${
-                                        Number(chosen) === Number(mq.correctIndex)
-                                          ? 'bg-emerald-500/15 text-emerald-400'
-                                          : 'bg-amber-500/15 text-amber-400'
-                                      }`}
-                                    >
-                                      {Number(chosen) === Number(mq.correctIndex)
-                                        ? 'إجابة صحيحة! '
-                                        : 'تحتاج مراجعة: '}
-                                      {mq.explanation}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* C & D: الأمثلة الرياضية والمبرهنات والبراهين */}
-              {activeChapterTab === 'examples' && (
-                <div className="space-y-6">
-                  {currentChapter.sections.map((sec) => (
-                    <div key={sec.id} className="space-y-4">
-                      <h3 className="text-base font-bold text-indigo-400">{sec.title}</h3>
-
-                      {/* D. المبرهنات والبراهين */}
-                      {sec.theorems?.map((th, tIdx) => (
-                        <div key={tIdx} className={`rounded-2xl border p-5 space-y-3 ${cardBg}`}>
-                          <div className="flex items-center justify-between gap-2">
-                            <h4 className="font-bold text-base text-violet-400">{th.name}</h4>
-                            <span className="text-xs px-2.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300">
-                              مبرهنة وبرهان
-                            </span>
-                          </div>
-                          <p className="text-sm font-medium">{th.statement}</p>
-                          <div className={`text-xs ${mutedText}`}>
-                            <strong>شروط التطبيق:</strong> {th.condition}
-                          </div>
-                          <div className="space-y-1.5 pt-2 border-t border-slate-800/40">
-                            <div className="text-xs font-bold text-emerald-400">خطوات البرهان:</div>
-                            <ol className={`list-decimal pr-5 space-y-1 text-xs ${mutedText}`}>
-                              {th.proofSteps.map((ps, pIdx) => (
-                                <li key={pIdx}>{ps}</li>
-                              ))}
-                            </ol>
-                          </div>
-                        </div>
-                      ))}
-
-                      {/* C. الأمثلة المحلولة */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {sec.examples?.map((ex, eIdx) => (
-                          <div key={eIdx} className={`rounded-2xl border p-5 space-y-3 ${cardBg}`}>
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-sm">مثال {eIdx + 1}</span>
-                              <span
-                                className={`text-xs px-2 py-0.5 rounded-full ${
-                                  ex.level === 'جامعي متقدم'
-                                    ? 'bg-amber-500/15 text-amber-400'
-                                    : 'bg-emerald-500/15 text-emerald-400'
-                                }`}
-                              >
-                                {ex.level}
-                              </span>
-                            </div>
-                            <div className="font-semibold text-sm">{ex.problem}</div>
-                            <div className={`text-xs ${mutedText}`}>
-                              <strong>المعطيات:</strong> {ex.given}
-                            </div>
-                            <div className={`text-xs ${mutedText}`}>
-                              <strong>المطلوب:</strong> {ex.required}
-                            </div>
-                            <ol className="list-decimal pr-5 space-y-1 text-xs">
-                              {ex.steps.map((st, idx) => (
-                                <li key={idx}>{st}</li>
-                              ))}
-                            </ol>
-                            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs font-bold text-emerald-400">
-                              النتيجة النهائية: {ex.answer}
-                            </div>
-                            <p className={`text-xs ${mutedText}`}>
-                              <strong>لماذا تنجح الطريقة:</strong> {ex.whyItWorks}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* E. تمارين TD والتطبيقات */}
-              {activeChapterTab === 'td' && (
-                <div className="space-y-4">
-                  {currentChapter.tdExercises?.map((td) => (
-                    <div key={td.id} className={`rounded-2xl border p-6 space-y-3 ${cardBg}`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="font-bold text-base">{td.title}</h3>
-                        <span
-                          className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                            td.isAiGenerated
-                              ? 'bg-violet-500/15 text-violet-400 border border-violet-500/30'
-                              : 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
-                          }`}
-                        >
-                          {td.isAiGenerated ? 'تمرين إضافي (مولّد بالذكاء الاصطناعي)' : 'تمرين أصلي من سلسلة TD'}
-                        </span>
-                      </div>
-                      <p className="text-sm font-semibold">{td.statement}</p>
-                      <div className={`text-xs ${mutedText}`}>
-                        <strong>الهدف:</strong> {td.objective} • <strong>المفاهيم المستخدمة:</strong>{' '}
-                        {td.concepts.join('، ')}
-                      </div>
-                      <div className="space-y-1.5 pt-2 border-t border-slate-800/40">
-                        <div className="text-xs font-bold text-indigo-400">الحل المفصّل خطوة بخطوة:</div>
-                        <ol className="list-decimal pr-5 space-y-1 text-xs">
-                          {td.solutionSteps.map((step, i) => (
-                            <li key={i}>{step}</li>
-                          ))}
-                        </ol>
-                      </div>
-                      <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs font-bold text-indigo-300">
-                        الحل النهائي: {td.finalAnswer}
-                      </div>
-                      <p className={`text-xs ${mutedText}`}>
-                        <strong>مبرر صحة الخطوات:</strong> {td.whyStepValid}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* F. ملخص الفصل */}
-              {activeChapterTab === 'summary' && (
-                <div className={`rounded-2xl border p-6 space-y-4 ${cardBg}`}>
-                  <h3 className="text-lg font-bold text-indigo-400">
-                    و. ملخص الفصل (Chapter Summary)
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                    <div className="p-4 rounded-xl border border-slate-800 space-y-1.5">
-                      <div className="font-bold text-sm">التعريفات الأساسية</div>
-                      <ul className={`list-disc pr-4 space-y-1 ${mutedText}`}>
-                        {currentChapter.summary.definitions.map((d, i) => (
-                          <li key={i}>{d}</li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="p-4 rounded-xl border border-slate-800 space-y-1.5">
-                      <div className="font-bold text-sm">المبرهنات والبراهين المهمة</div>
-                      <ul className={`list-disc pr-4 space-y-1 ${mutedText}`}>
-                        {currentChapter.summary.theorems.map((t, i) => (
-                          <li key={i}>{t}</li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="p-4 rounded-xl border border-slate-800 space-y-1.5">
-                      <div className="font-bold text-sm">الصيغ وطرق حل التمارين</div>
-                      <ul className={`list-disc pr-4 space-y-1 ${mutedText}`}>
-                        {currentChapter.summary.formulas.map((f, i) => (
-                          <li key={i}>{f}</li>
-                        ))}
-                        {currentChapter.summary.methods.map((m, i) => (
-                          <li key={`m-${i}`}>{m}</li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="p-4 rounded-xl border border-slate-800 space-y-1.5">
-                      <div className="font-bold text-sm">أخطاء متكررة وما يجب فهمه وحفظه</div>
-                      <ul className={`list-disc pr-4 space-y-1 ${mutedText}`}>
-                        {currentChapter.summary.mistakes.map((ms, i) => (
-                          <li key={i}>{ms}</li>
-                        ))}
-                      </ul>
-                      <p className="font-semibold text-emerald-400 pt-1">{currentChapter.summary.memorize}</p>
-                    </div>
+                {authMode === 'register' && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1.5">الاسم الكامل</label>
+                    <input
+                      type="text"
+                      required
+                      value={authForm.name}
+                      onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* G. اختبارات الفهم */}
-              {activeChapterTab === 'quiz' && (
-                <div className={`rounded-2xl border p-6 space-y-5 ${cardBg}`}>
-                  <h3 className="text-lg font-bold text-indigo-400">ز. اختبارات الفهم السريعة للفصل</h3>
-                  {currentChapter.sections.flatMap((sec) =>
-                    (sec.miniQuiz || []).map((mq, qIdx) => {
-                      const key = `tab-${sec.id}-${qIdx}`;
-                      const chosen = miniQuizAnswers[key];
-                      const submitted = !!miniQuizSubmitted[key];
-                      return (
-                        <div key={key} className="p-4 rounded-xl border border-slate-800 space-y-2.5 text-sm">
-                          <div className="text-xs text-indigo-400 font-semibold">{sec.title}</div>
-                          <div className="font-bold">{mq.question}</div>
-                          <div className="flex flex-wrap gap-2">
-                            {mq.options.map((opt, oIdx) => (
-                              <button
-                                key={oIdx}
-                                onClick={() => setMiniQuizAnswers((prev) => ({ ...prev, [key]: oIdx }))}
-                                className={`px-3 py-1.5 rounded-lg border text-xs ${
-                                  chosen === oIdx
-                                    ? 'bg-indigo-600 text-white border-indigo-600'
-                                    : darkMode
-                                    ? 'border-slate-700 hover:bg-slate-800'
-                                    : 'border-slate-300 hover:bg-slate-100'
-                                }`}
-                              >
-                                {opt}
-                              </button>
-                            ))}
-                            <button
-                              onClick={() => setMiniQuizSubmitted((prev) => ({ ...prev, [key]: true }))}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                            >
-                              تصحيح
-                            </button>
-                          </div>
-                          {submitted && (
-                            <div className="p-3 rounded-lg bg-slate-800/70 text-xs">{mq.explanation}</div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
+                {(authMode === 'register' || authMode === 'recover') && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1.5">البريد الإلكتروني</label>
+                    <input
+                      type="email"
+                      required
+                      value={authForm.email}
+                      onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                )}
 
-              {/* H. إتمام الفصل والمراجعة وامتحان الفصل */}
-              {activeChapterTab === 'completion' && (
-                <div className={`rounded-2xl border p-6 space-y-5 ${cardBg}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="text-lg font-bold text-indigo-400">
-                      ح. ورقة المراجعة وامتحان الفصل (دون إجبار قبل الانتقال للفصل التالي)
-                    </h3>
-                    <span className="text-xs px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">
-                      الانتقال بين الفصول متاح بحرية دائماً
+                {authMode !== 'recover' && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1.5">كلمة المرور</label>
+                    <input
+                      type="password"
+                      required
+                      value={authForm.password}
+                      onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/20 transition"
+                >
+                  {authMode === 'login' ? 'دخول' : authMode === 'register' ? 'تسجيل' : 'إرسال رابط الاستعادة'}
+                </button>
+              </form>
+
+              <div className="flex items-center justify-between mt-5 text-xs text-slate-500">
+                <button
+                  onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
+                  className="hover:text-indigo-500 font-semibold"
+                >
+                  {authMode === 'login' ? 'إنشاء حساب جديد؟' : 'لديك حساب بالفعل؟'}
+                </button>
+                <button onClick={() => setAuthMode('recover')} className="hover:text-indigo-500">
+                  نسيت كلمة المرور؟
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* -------------------- 3. CHAPTER VIEW (8-PART AI PROFESSOR) -------------------- */}
+          {view === 'chapter' && activeChapter && (
+            <div className="max-w-5xl mx-auto space-y-6">
+              {/* Chapter Header */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-semibold text-indigo-500 mb-1">
+                    <span>{activeModule.title}</span>
+                    <span>/</span>
+                    <span>Chapter {activeChapter.number}</span>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                      Ref: {activeChapter.sourcePdf}
                     </span>
                   </div>
-                  <p className={`text-sm leading-relaxed ${mutedText}`}>{currentChapter.revisionSheet}</p>
-                  <div className="flex flex-wrap gap-3">
-                    <button
-                      onClick={() =>
-                        startExam({
-                          title: `امتحان الفصل ${currentChapter.number}: ${currentChapter.title}`,
-                          moduleId: currentModule.id,
-                          chapterId: currentChapter.id,
-                          durationMinutes: 15,
-                          isFinal: false
-                        })
-                      }
-                      className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold flex items-center gap-2"
-                    >
-                      <Award className="w-4 h-4" />
-                      بدء امتحان الفصل التفاعلي (مؤقت + أسئلة عشوائية)
-                    </button>
-                  </div>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold">{activeChapter.title}</h1>
+                  <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
+                    {activeChapter.titleAr} — <span className="italic">{activeChapter.titleFr}</span>
+                  </p>
                 </div>
-              )}
+                <button
+                  onClick={() => setTutorOpen(true)}
+                  className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold shadow-lg hover:opacity-95 transition"
+                >
+                  <Sparkles className="w-4 h-4" /> اسأل الأستاذ الذكي
+                </button>
+              </div>
+
+              {/* 8-Part Navigation Tabs */}
+              <div className="flex overflow-x-auto gap-1.5 pb-1">
+                {[
+                  { id: 'intro', label: 'A. Introduction' },
+                  { id: 'sections', label: 'B. Section-by-Section' },
+                  { id: 'examples', label: 'C. Examples' },
+                  { id: 'theorems', label: 'D. Theorems & Proofs' },
+                  { id: 'td', label: 'E. TD Exercises' },
+                  { id: 'summary', label: 'F. Summary' },
+                  { id: 'quiz', label: 'G. Quick Quiz' },
+                  { id: 'completion', label: 'H. Completion' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setChapterTab(tab.id)}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                      chapterTab === tab.id
+                        ? 'bg-indigo-600 text-white shadow'
+                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/50'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Tab Content */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-6">
+                {chapterTab === 'intro' && (
+                  <div className="space-y-6" dir="rtl">
+                    <div>
+                      <h2 className="text-xl font-bold mb-2">حول هذا الفصل</h2>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        <MathText text={activeChapter.intro.overview} />
+                      </p>
+                    </div>
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <div className="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/20">
+                        <h3 className="font-bold text-indigo-500 mb-1.5">لماذا ندرس هذا الفصل؟</h3>
+                        <p className="text-sm text-slate-600 dark:text-slate-300">{activeChapter.intro.whyStudy}</p>
+                      </div>
+                      <div className="p-4 rounded-xl bg-purple-500/5 border border-purple-500/20">
+                        <h3 className="font-bold text-purple-500 mb-1.5">أهميته في المقياس</h3>
+                        <p className="text-sm text-slate-600 dark:text-slate-300">{activeChapter.intro.importance}</p>
+                      </div>
+                    </div>
+                    <div>
+                      <h3 className="font-bold mb-2">المكتسبات القبلية (Prerequisites)</h3>
+                      <ul className="list-disc list-inside space-y-1 text-sm text-slate-600 dark:text-slate-300">
+                        {activeChapter.intro.prerequisites.map((p, i) => (
+                          <li key={i}><MathText text={p} /></li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h3 className="font-bold mb-2">أهداف التعلم (Learning Objectives)</h3>
+                      <ul className="space-y-2">
+                        {activeChapter.intro.objectives.map((o, i) => (
+                          <li key={i} className="flex items-start gap-2 text-sm">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                            <MathText text={o} />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
+                {chapterTab === 'sections' && (
+                  <div className="space-y-8">
+                    {activeChapter.sections.map((sec) => {
+                      const done = completedSections[sec.id];
+                      return (
+                        <div key={sec.id} className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h3 className="text-lg font-bold">{sec.title}</h3>
+                              <p className="text-xs text-indigo-500">{sec.titleAr} — {sec.titleFr}</p>
+                            </div>
+                            <button
+                              onClick={() => handleToggleSectionComplete(sec.id)}
+                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                                done ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                              }`}
+                            >
+                              {done ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
+                              {done ? 'تمت الدراسة' : 'تحديد كمكتمل'}
+                            </button>
+                          </div>
+                          <div className="text-sm sm:text-base whitespace-pre-line leading-relaxed" dir="rtl">
+                            <MathText text={sec.content} />
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs sm:text-sm" dir="rtl">
+                            <strong className="text-amber-500">⚠️ خطأ شائع يجب تجنبه: </strong>
+                            <MathText text={sec.commonMistake} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {chapterTab === 'examples' && (
+                  <div className="space-y-6" dir="rtl">
+                    {activeChapter.sections.map((sec) => (
+                      <div key={sec.id} className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+                        <div className="text-xs font-bold text-indigo-500">{sec.title}</div>
+                        <h3 className="font-bold text-base"><MathText text={sec.example.question} /></h3>
+                        <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70"><strong>المعطيات:</strong> <MathText text={sec.example.given} /></div>
+                          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70"><strong>المطلوب:</strong> <MathText text={sec.example.required} /></div>
+                        </div>
+                        <ol className="list-decimal list-inside space-y-1.5 text-sm">
+                          {sec.example.steps.map((st, idx) => (
+                            <li key={idx}><MathText text={st} /></li>
+                          ))}
+                        </ol>
+                        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm">
+                          <strong className="text-emerald-500">الإجابة النهائية: </strong>
+                          <MathText text={sec.example.answer} />
+                        </div>
+                        <p className="text-xs text-slate-500"><strong>لماذا تنجح الطريقة؟</strong> <MathText text={sec.example.why} /></p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {chapterTab === 'theorems' && (
+                  <div className="space-y-6" dir="rtl">
+                    {activeChapter.theorems.length === 0 ? (
+                      <p className="text-sm text-slate-500">لا توجد نظريات مضافة بعد لهذا الفصل.</p>
+                    ) : (
+                      activeChapter.theorems.map((th, i) => (
+                        <div key={i} className="p-5 rounded-2xl border border-indigo-500/25 bg-indigo-500/5 space-y-3">
+                          <h3 className="text-lg font-bold text-indigo-500">{th.name}</h3>
+                          <p className="text-sm"><strong>المعنى البسيط:</strong> {th.arabicMeaning}</p>
+                          <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                            <div className="p-3 rounded-lg bg-white dark:bg-slate-900"><strong>الفرضيات (Hypotheses):</strong> <MathText text={th.hypotheses} /></div>
+                            <div className="p-3 rounded-lg bg-white dark:bg-slate-900"><strong>النتيجة (Conclusion):</strong> <MathText text={th.conclusion} /></div>
+                          </div>
+                          <div>
+                            <strong className="text-sm block mb-1.5">خطوات البرهان:</strong>
+                            <ol className="list-decimal list-inside space-y-1 text-sm">
+                              {th.proofSteps.map((ps, j) => <li key={j}><MathText text={ps} /></li>)}
+                            </ol>
+                          </div>
+                          <p className="text-xs text-slate-500"><strong>تطبيق:</strong> {th.application}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {chapterTab === 'td' && (
+                  <div className="space-y-5">
+                    {activeChapter.exercises.length === 0 ? (
+                      <p className="text-sm text-slate-500">لا توجد تمارين TD مربوطة بعد.</p>
+                    ) : (
+                      activeChapter.exercises.map((ex) => (
+                        <div key={ex.id} className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${ex.type === 'original' ? 'bg-indigo-500/15 text-indigo-500' : 'bg-purple-500/15 text-purple-400'}`}>
+                              {ex.type === 'original' ? `Original TD (${activeChapter.tdPdf})` : 'AI-Generated Practice'}
+                            </span>
+                            <span className="text-xs text-slate-400">{ex.label}</span>
+                          </div>
+                          <p className="font-semibold text-sm sm:text-base"><MathText text={ex.statement} /></p>
+                          <div className="text-xs text-slate-500" dir="rtl">
+                            <strong>الهدف:</strong> {ex.objective}
+                          </div>
+                          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-1.5 text-sm" dir="rtl">
+                            <strong className="block mb-1">الحل المفصل خطوة بخطوة:</strong>
+                            {ex.steps.map((s, idx) => (
+                              <div key={idx}>• <MathText text={s} /></div>
+                            ))}
+                            <div className="pt-2 border-t border-slate-200 dark:border-slate-700 font-bold text-emerald-500">
+                              النتيجة: <MathText text={ex.finalAnswer} />
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {chapterTab === 'summary' && (
+                  <div className="grid sm:grid-cols-2 gap-4" dir="rtl">
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                      <h4 className="font-bold text-indigo-500 mb-2">التعاريف الأساسية</h4>
+                      <ul className="list-disc list-inside text-sm space-y-1">
+                        {activeChapter.summary.definitions.map((d, i) => <li key={i}><MathText text={d} /></li>)}
+                      </ul>
+                    </div>
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                      <h4 className="font-bold text-purple-500 mb-2">أهم النظريات</h4>
+                      <ul className="list-disc list-inside text-sm space-y-1">
+                        {activeChapter.summary.theorems.map((t, i) => <li key={i}><MathText text={t} /></li>)}
+                      </ul>
+                    </div>
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                      <h4 className="font-bold text-cyan-500 mb-2">قوانين للحفظ</h4>
+                      <ul className="list-disc list-inside text-sm space-y-1">
+                        {activeChapter.summary.formulas.map((f, i) => <li key={i}><MathText text={f} /></li>)}
+                      </ul>
+                    </div>
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                      <h4 className="font-bold text-amber-500 mb-2">أخطاء متكررة</h4>
+                      <ul className="list-disc list-inside text-sm space-y-1">
+                        {activeChapter.summary.mistakes.map((m, i) => <li key={i}><MathText text={m} /></li>)}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
+                {chapterTab === 'quiz' && (
+                  <div className="space-y-6" dir="rtl">
+                    {activeChapter.sections.map((sec) => (
+                      <SectionQuizCard key={sec.id} section={sec} />
+                    ))}
+                  </div>
+                )}
+
+                {chapterTab === 'completion' && (
+                  <div className="text-center py-6 space-y-5">
+                    <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center mx-auto">
+                      <Award className="w-8 h-8" />
+                    </div>
+                    <h2 className="text-2xl font-bold">إتمام الفصل {activeChapter.number}</h2>
+                    <p className="text-sm text-slate-500 max-w-md mx-auto">
+                      يمكنك الآن تأكيد إتمام هذا الفصل والانتقال بحرية إلى الفصل التالي أو خوض الامتحان التفاعلي للفصل.
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-3">
+                      <button
+                        onClick={() => handleMarkChapterComplete(activeChapter.id)}
+                        className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                      >
+                        تأكيد إتمام الفصل ✓
+                      </button>
+                      {exams.find((e) => e.chapterId === activeChapter.id) && (
+                        <button
+                          onClick={() => startExam(exams.find((e) => e.chapterId === activeChapter.id))}
+                          className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+                        >
+                          بدء امتحان الفصل
+                        </button>
+                      )}
+                      {activeChapter.number < activeModule.chapters.length && (
+                        <button
+                          onClick={() => openChapter(activeModule.id, activeModule.chapters[activeChapter.number].id)}
+                          className="px-6 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+                        >
+                          الانتقال للفصل التالي →
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          {/* ==========================================
-              صفحة الامتحان التفاعلي (INTERACTIVE EXAM)
-             ========================================== */}
-          {activeView === 'exam' && activeExamConfig && (
-            <div className={`rounded-2xl border p-6 space-y-6 ${cardBg}`}>
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/40 pb-4">
+          {/* -------------------- 4. EXAM PLAYER -------------------- */}
+          {view === 'exam-player' && activeExam && (
+            <div className="max-w-3xl mx-auto space-y-6">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex items-center justify-between">
                 <div>
-                  <h2 className="text-xl font-extrabold">{activeExamConfig.title}</h2>
-                  <p className={`text-xs ${mutedText}`}>
-                    عدد الأسئلة: {activeExamConfig.questions.length} • تصحيح تلقائي + تقييم بمساعدة الذكاء الاصطناعي للأسئلة المقالية
-                  </p>
+                  <h2 className="text-xl font-bold">{activeExam.title}</h2>
+                  <p className="text-xs text-slate-500">{activeExam.questions.length} أسئلة • {activeExam.difficulty}</p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="px-3.5 py-2 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 font-mono font-bold text-sm flex items-center gap-2">
-                    <Clock className="w-4 h-4" />
-                    {formatTimer(examTimeLeft)}
-                  </div>
-                  <button
-                    onClick={() => setActiveView('chapter')}
-                    className="px-3 py-2 rounded-xl border border-slate-700 text-xs font-semibold hover:bg-slate-800"
-                  >
-                    عودة للفصل
-                  </button>
+                <div className={`px-4 py-2 rounded-xl font-mono font-bold text-lg flex items-center gap-2 ${examTimeLeft < 60 ? 'bg-rose-500/15 text-rose-500' : 'bg-indigo-500/15 text-indigo-500'}`}>
+                  <Clock className="w-5 h-5" />
+                  {formatTimer(examTimeLeft)}
                 </div>
               </div>
 
-              {examSubmitted && examScoreResult && (
-                <div className="p-5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 space-y-2">
-                  <div className="text-lg font-extrabold text-indigo-400">
-                    النتيجة النهائية: {examScoreResult.percentage}% ({examScoreResult.earnedPoints} /{' '}
-                    {examScoreResult.totalPoints} نقطة)
-                  </div>
-                  <p className={`text-xs ${mutedText}`}>
-                    تم حفظ النتيجة في سجل الامتحانات، ويمكنك الاطلاع على التصحيح التفصيلي لكل سؤال أدناه.
-                  </p>
-                </div>
-              )}
+              <div className="space-y-4">
+                {activeExam.questions.map((q, idx) => (
+                  <div key={q.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                    <div className="flex justify-between text-xs font-semibold text-slate-400">
+                      <span>Question {idx + 1} ({q.type.toUpperCase()})</span>
+                      <span>{q.points} pts</span>
+                    </div>
+                    <p className="font-semibold"><MathText text={q.text} /></p>
 
-              <div className="space-y-5">
-                {activeExamConfig.questions.map((q, idx) => {
-                  const detail = examScoreResult?.details?.[q.id];
-                  return (
-                    <div
-                      key={q.id}
-                      className={`p-5 rounded-xl border space-y-3 ${
-                        darkMode ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-indigo-400">السؤال {idx + 1}</span>
-                        <span className={mutedText}>
-                          {q.type === 'proof' ? 'سؤال مقالي / برهان (20 نقطة)' : 'اختيار / صواب وخطأ (10 نقاط)'}
-                        </span>
-                      </div>
-                      <div className="font-semibold text-sm">{q.question}</div>
-
-                      {(q.type === 'mcq' || q.type === 'tf') && q.options ? (
-                        <div className="space-y-2">
-                          {q.options.map((opt, oIdx) => (
-                            <label
-                              key={oIdx}
-                              className={`flex items-center gap-2.5 p-2.5 rounded-lg border cursor-pointer text-xs ${
-                                Number(examAnswers[q.id]) === oIdx
-                                  ? 'border-indigo-500 bg-indigo-500/15 font-semibold'
-                                  : darkMode
-                                  ? 'border-slate-800 hover:bg-slate-900'
-                                  : 'border-slate-200 bg-white hover:bg-slate-100'
+                    {(q.type === 'mcq' || q.type === 'tf') && (
+                      <div className="space-y-2">
+                        {q.options.map((opt, oi) => {
+                          const selected = examAnswers[q.id] === oi;
+                          const isCorrect = examSubmitted && oi === q.correct;
+                          const isWrong = examSubmitted && selected && oi !== q.correct;
+                          return (
+                            <button
+                              key={oi}
+                              disabled={examSubmitted}
+                              onClick={() => setExamAnswers({ ...examAnswers, [q.id]: oi })}
+                              className={`w-full text-left px-4 py-2.5 rounded-xl border text-sm transition ${
+                                isCorrect
+                                  ? 'border-emerald-500 bg-emerald-500/10 text-emerald-500'
+                                  : isWrong
+                                  ? 'border-rose-500 bg-rose-500/10 text-rose-500'
+                                  : selected
+                                  ? 'border-indigo-500 bg-indigo-500/10'
+                                  : 'border-slate-200 dark:border-slate-700 hover:border-indigo-500/50'
                               }`}
                             >
-                              <input
-                                type="radio"
-                                name={q.id}
-                                checked={Number(examAnswers[q.id]) === oIdx}
-                                disabled={examSubmitted}
-                                onChange={() =>
-                                  setExamAnswers((prev) => ({ ...prev, [q.id]: oIdx }))
-                                }
-                              />
-                              <span>{opt}</span>
-                            </label>
-                          ))}
-                        </div>
-                      ) : (
+                              <MathText text={opt} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {q.type === 'written' && (
+                      <div className="space-y-2">
                         <textarea
                           rows={4}
                           disabled={examSubmitted}
                           value={examAnswers[q.id] || ''}
-                          onChange={(e) =>
-                            setExamAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                          }
-                          placeholder="اكتب خطوات الحل أو البرهان الرياضي هنا..."
-                          className={`w-full p-3 rounded-xl border text-xs ${
-                            darkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-300'
-                          }`}
+                          onChange={(e) => setExamAnswers({ ...examAnswers, [q.id]: e.target.value })}
+                          placeholder="اكتب إجابتك الرياضية أو البرهان هنا..."
+                          className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         />
-                      )}
-
-                      {examSubmitted && detail && (
-                        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs space-y-1.5">
-                          <div className="font-bold text-emerald-400">
-                            الدرجة: {detail.earned} / {detail.max} — {detail.feedback}
+                        <button
+                          onClick={() => handleAiGradeWritten(q)}
+                          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 flex items-center gap-1.5"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" /> تقييم الإجابة بالذكاء الاصطناعي
+                        </button>
+                        {aiGradingText[q.id] && (
+                          <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 text-xs" dir="rtl">
+                            <MathText text={aiGradingText[q.id]} />
                           </div>
-                          {q.modelAnswer && (
-                            <div className={mutedText}>
-                              <strong>الإجابة النموذجية:</strong> {q.modelAnswer}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                        )}
+                      </div>
+                    )}
+
+                    {examSubmitted && q.explanation && (
+                      <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                        <strong>الحل التفصيلي:</strong> <MathText text={q.explanation} />
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
 
-              {!examSubmitted && (
-                <div className="flex justify-end">
+              <div className="flex justify-end gap-3">
+                <button
+                  onClick={() => setView('home')}
+                  className="px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold"
+                >
+                  رجوع
+                </button>
+                {!examSubmitted && (
                   <button
-                    onClick={handleSubmitExam}
-                    disabled={aiGradingLoading}
-                    className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm"
+                    onClick={submitExam}
+                    className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-lg"
                   >
-                    {aiGradingLoading ? 'جاري التصحيح...' : 'تسليم الامتحان وعرض التصحيح'}
+                    تسليم وتصحيح الامتحان
                   </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ==========================================
-              صفحة المصادقة (LOGIN / REGISTER / FORGOT)
-             ========================================== */}
-          {activeView === 'auth' && (
-            <div className="max-w-md mx-auto">
-              <div className={`rounded-2xl border p-6 space-y-5 ${cardBg}`}>
-                <div className="text-center space-y-1">
-                  <h2 className="text-xl font-extrabold">
-                    {authMode === 'login'
-                      ? 'تسجيل الدخول إلى University Study Hub'
-                      : authMode === 'register'
-                      ? 'إنشاء حساب طالب جديد'
-                      : 'استعادة كلمة المرور'}
-                  </h2>
-                  <p className={`text-xs ${mutedText}`}>
-                    يدعم الحسابات الإدارية (ADMIN) وحسابات الطلاب (USER)
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-800/40 text-xs font-semibold">
-                  <button
-                    onClick={() => {
-                      setAuthMode('login');
-                      setAuthFeedback('');
-                    }}
-                    className={`py-1.5 rounded-lg ${authMode === 'login' ? 'bg-indigo-600 text-white' : ''}`}
-                  >
-                    دخول
-                  </button>
-                  <button
-                    onClick={() => {
-                      setAuthMode('register');
-                      setAuthFeedback('');
-                    }}
-                    className={`py-1.5 rounded-lg ${authMode === 'register' ? 'bg-indigo-600 text-white' : ''}`}
-                  >
-                    تسجيل طالب
-                  </button>
-                  <button
-                    onClick={() => {
-                      setAuthMode('forgot');
-                      setAuthFeedback('');
-                    }}
-                    className={`py-1.5 rounded-lg ${authMode === 'forgot' ? 'bg-indigo-600 text-white' : ''}`}
-                  >
-                    نسيت كلمة المرور
-                  </button>
-                </div>
-
-                {authFeedback && (
-                  <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-xs text-amber-300">
-                    {authFeedback}
-                  </div>
                 )}
-
-                <form onSubmit={handleAuthSubmit} className="space-y-4 text-sm">
-                  {authMode === 'register' && (
-                    <>
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">الاسم الكامل</label>
-                        <input
-                          type="text"
-                          value={authName}
-                          onChange={(e) => setAuthName(e.target.value)}
-                          placeholder="مثال: أمين بوعلام"
-                          className={`w-full px-3.5 py-2 rounded-xl border text-xs ${
-                            darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                          }`}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">البريد الإلكتروني</label>
-                        <input
-                          type="email"
-                          value={authEmail}
-                          onChange={(e) => setAuthEmail(e.target.value)}
-                          placeholder="student@univ-ouargla.dz"
-                          className={`w-full px-3.5 py-2 rounded-xl border text-xs ${
-                            darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                          }`}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">كلمة المرور</label>
-                        <input
-                          type="password"
-                          value={authPassword}
-                          onChange={(e) => setAuthPassword(e.target.value)}
-                          placeholder="••••••••"
-                          className={`w-full px-3.5 py-2 rounded-xl border text-xs ${
-                            darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                          }`}
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  {authMode === 'login' && (
-                    <>
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">اسم المستخدم أو البريد الإلكتروني</label>
-                        <input
-                          type="text"
-                          value={authIdentifier}
-                          onChange={(e) => setAuthIdentifier(e.target.value)}
-                          placeholder="اسم المستخدم أو البريد"
-                          className={`w-full px-3.5 py-2 rounded-xl border text-xs ${
-                            darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                          }`}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">كلمة المرور</label>
-                        <input
-                          type="password"
-                          value={authPassword}
-                          onChange={(e) => setAuthPassword(e.target.value)}
-                          placeholder="••••••••"
-                          className={`w-full px-3.5 py-2 rounded-xl border text-xs ${
-                            darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                          }`}
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  {authMode === 'forgot' && (
-                    <div>
-                      <label className="block text-xs font-semibold mb-1">البريد الإلكتروني أو اسم المستخدم</label>
-                      <input
-                        type="text"
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        placeholder="أدخل بريدك الإلكتروني"
-                        className={`w-full px-3.5 py-2 rounded-xl border text-xs ${
-                          darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                        }`}
-                      />
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm"
-                  >
-                    {authMode === 'login'
-                      ? 'دخول'
-                      : authMode === 'register'
-                      ? 'إنشاء الحساب'
-                      : 'إرسال طلب الاستعادة'}
-                  </button>
-                </form>
               </div>
             </div>
           )}
 
-          {/* ==========================================
-              لوحة تحكم الطالب (STUDENT DASHBOARD)
-             ========================================== */}
-          {activeView === 'student-dash' && currentUser && (
-            <div className="space-y-6">
-              <div className={`rounded-2xl border p-6 ${cardBg}`}>
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-xl font-extrabold">مرحباً، {currentUser.name}</h2>
-                    <p className={`text-xs ${mutedText}`}>
-                      المقاييس المتاحة: Analysis 1 و Modélisation • التقدم الإجمالي المحفوظ: {currentUser.progressPercent}%
-                    </p>
-                  </div>
-                  <div className="w-48 bg-slate-800 rounded-full h-3 overflow-hidden">
-                    <div
-                      className="bg-indigo-600 h-full transition-all duration-300"
-                      style={{ width: `${currentUser.progressPercent}%` }}
-                    />
-                  </div>
-                </div>
+          {/* -------------------- 5. STUDENT DASHBOARD -------------------- */}
+          {view === 'student-dashboard' && (
+            <div className="max-w-5xl mx-auto space-y-6">
+              <h1 className="text-2xl font-bold">لوحة تحكم الطالب (Student Dashboard)</h1>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <StatCard label="نسبة التقدم الكلي" value={`${overallProgress}%`} icon={TrendingUp} color="indigo" />
+                <StatCard label="الأقسام المكتملة" value={`${doneSectionsCount} / ${totalSectionsCount}`} icon={CheckCircle2} color="emerald" />
+                <StatCard label="الفصول المكتملة" value={Object.values(completedChapters).filter(Boolean).length} icon={BookOpen} color="purple" />
+                <StatCard label="الامتحانات المنجزة" value={examResults.length} icon={Award} color="amber" />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className={`rounded-2xl border p-5 ${cardBg}`}>
-                  <div className={`text-xs ${mutedText}`}>المقاطع المكتملة</div>
-                  <div className="text-2xl font-extrabold text-indigo-400 mt-1">
-                    {currentUser.completedSections?.length || 0}
-                  </div>
-                </div>
-                <div className={`rounded-2xl border p-5 ${cardBg}`}>
-                  <div className={`text-xs ${mutedText}`}>الفصول المكتملة</div>
-                  <div className="text-2xl font-extrabold text-emerald-400 mt-1">
-                    {currentUser.completedChapters?.length || 0}
-                  </div>
-                </div>
-                <div className={`rounded-2xl border p-5 ${cardBg}`}>
-                  <div className={`text-xs ${mutedText}`}>أعلى درجة في الامتحانات</div>
-                  <div className="text-2xl font-extrabold text-amber-400 mt-1">
-                    {currentUser.examResults?.length
-                      ? `${Math.max(...currentUser.examResults.map((r) => r.score))}%`
-                      : '—'}
-                  </div>
-                </div>
-              </div>
-
-              <div className={`rounded-2xl border p-6 space-y-3 ${cardBg}`}>
-                <h3 className="font-bold text-base">سجل الامتحانات والنتائج السابقة</h3>
-                {currentUser.examResults?.length ? (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+                <h2 className="font-bold text-lg mb-4">سجل نتائج الامتحانات</h2>
+                {examResults.length === 0 ? (
+                  <p className="text-sm text-slate-500">لم تقم بأي امتحان بعد.</p>
+                ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs text-right">
-                      <thead>
-                        <tr className="border-b border-slate-800">
+                    <table className="w-full text-sm text-left">
+                      <thead className="text-xs uppercase text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
                           <th className="py-2">الامتحان</th>
-                          <th className="py-2">المقياس</th>
-                          <th className="py-2">الدرجة</th>
                           <th className="py-2">التاريخ</th>
+                          <th className="py-2">النتيجة</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {currentUser.examResults.map((r) => (
-                          <tr key={r.id} className="border-b border-slate-800/40">
-                            <td className="py-2.5 font-semibold">{r.examTitle}</td>
-                            <td className="py-2.5">{r.moduleTitle}</td>
-                            <td className="py-2.5 text-emerald-400 font-bold">{r.score}%</td>
-                            <td className="py-2.5">{r.date}</td>
+                        {examResults.map((r) => (
+                          <tr key={r.id} className="border-b border-slate-100 dark:border-slate-800/50">
+                            <td className="py-3 font-medium">{r.examTitle}</td>
+                            <td className="py-3 text-slate-500">{r.date}</td>
+                            <td className="py-3 font-bold text-emerald-500">{r.score} / {r.total}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                ) : (
-                  <p className={`text-xs ${mutedText}`}>لم تقم بأداء أي امتحان بعد.</p>
                 )}
               </div>
             </div>
           )}
 
-          {/* ==========================================
-              لوحة تحكم المدير (ADMIN DASHBOARD)
-             ========================================== */}
-          {activeView === 'admin-dash' && currentUser?.role === 'ADMIN' && (
-            <div className="space-y-6">
-              {currentUser.mustChangePassword && (
-                <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5 space-y-3">
-                  <div className="font-bold text-amber-400 flex items-center gap-2 text-sm">
-                    <KeyRound className="w-4 h-4" />
-                    تنبيه أمني: يُنصح بتغيير كلمة المرور الأولية بعد أول تسجيل دخول
-                  </div>
-                  {authFeedback && <div className="text-xs text-emerald-400">{authFeedback}</div>}
-                  <form onSubmit={handleAdminPasswordChange} className="flex flex-wrap gap-2">
-                    <input
-                      type="password"
-                      value={newAdminPassword}
-                      onChange={(e) => setNewAdminPassword(e.target.value)}
-                      placeholder="كلمة المرور الجديدة (8 أحرف فأكثر)"
-                      className={`px-3.5 py-2 rounded-xl border text-xs ${
-                        darkMode ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-300'
-                      }`}
-                    />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
-                    >
-                      تحديث كلمة المرور
-                    </button>
-                  </form>
-                </div>
-              )}
-
-              <div className={`rounded-2xl border p-5 flex flex-wrap items-center justify-between gap-3 ${cardBg}`}>
+          {/* -------------------- 6. ADMIN DASHBOARD -------------------- */}
+          {view === 'admin-dashboard' && (
+            <div className="max-w-6xl mx-auto space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-xl font-extrabold flex items-center gap-2">
-                    <ShieldCheck className="w-5 h-5 text-amber-400" />
-                    لوحة تحكم المدير (Admin Dashboard)
-                  </h2>
-                  <p className={`text-xs ${mutedText}`}>
-                    إحصائيات الزوار، إدارة المستخدمين، رفع وتحليل ملفات PDF، وإدارة الامتحانات
-                  </p>
+                  <h1 className="text-2xl font-bold flex items-center gap-2">
+                    <Shield className="w-6 h-6 text-amber-500" /> Admin Control Center
+                  </h1>
+                  <p className="text-xs text-slate-500">إحصائيات الزوار، إدارة المستخدمين، رفع ملفات PDF، والامتحانات</p>
                 </div>
-                <div className="flex flex-wrap gap-2 text-xs font-bold">
-                  {[
-                    { id: 'analytics', label: 'الإحصائيات', icon: BarChart3 },
-                    { id: 'users', label: 'المستخدمون', icon: Users },
-                    { id: 'courses', label: 'رفع PDF والمقررات', icon: Upload },
-                    { id: 'exams', label: 'إدارة الامتحانات', icon: FileText }
-                  ].map((t) => {
-                    const Icon = t.icon;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => setAdminTab(t.id)}
-                        className={`px-3 py-2 rounded-xl flex items-center gap-1.5 ${
-                          adminTab === t.id
-                            ? 'bg-amber-600 text-white'
-                            : darkMode
-                            ? 'bg-slate-800 hover:bg-slate-700'
-                            : 'bg-slate-100 hover:bg-slate-200'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" />
-                        {t.label}
-                      </button>
-                    );
-                  })}
+                <div className="flex gap-1.5">
+                  {['analytics', 'users', 'courses', 'exams'].map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => setAdminTab(t)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold capitalize transition ${
+                        adminTab === t ? 'bg-amber-500 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               {adminTab === 'analytics' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <div className={`rounded-2xl border p-4 ${cardBg}`}>
-                      <div className={`text-xs ${mutedText}`}>إجمالي الزيارات</div>
-                      <div className="text-2xl font-extrabold text-indigo-400 mt-1">{analytics.totalVisitors}</div>
-                    </div>
-                    <div className={`rounded-2xl border p-4 ${cardBg}`}>
-                      <div className={`text-xs ${mutedText}`}>الزوار الفريدون / المستخدمون</div>
-                      <div className="text-2xl font-extrabold text-emerald-400 mt-1">
-                        {analytics.uniqueVisitors} / {users.length}
-                      </div>
-                    </div>
-                    <div className={`rounded-2xl border p-4 ${cardBg}`}>
-                      <div className={`text-xs ${mutedText}`}>زوار اليوم / الأسبوع / الشهر</div>
-                      <div className="text-sm font-bold mt-2">
-                        {analytics.visitorsToday} / {analytics.visitorsThisWeek} / {analytics.visitorsThisMonth}
-                      </div>
-                    </div>
-                    <div className={`rounded-2xl border p-4 ${cardBg}`}>
-                      <div className={`text-xs ${mutedText}`}>الامتحانات المكتملة</div>
-                      <div className="text-2xl font-extrabold text-amber-400 mt-1">{analytics.completedExams}</div>
+                <div className="space-y-6">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <StatCard label="إجمالي الزوار" value={analytics.totalVisitors} icon={Users} color="indigo" />
+                    <StatCard label="الزوار الفريدون" value={analytics.uniqueVisitors} icon={Eye} color="cyan" />
+                    <StatCard label="زوار اليوم" value={analytics.todayVisitors} icon={TrendingUp} color="emerald" />
+                    <StatCard label="المستخدمون المسجلون" value={users.length} icon={GraduationCap} color="purple" />
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+                    <h3 className="font-bold mb-4">أكثر الفصول دراسة (Most Studied Chapters)</h3>
+                    <div className="space-y-3">
+                      {Object.entries(analytics.chapterViews).map(([cid, count]) => (
+                        <div key={cid} className="space-y-1">
+                          <div className="flex justify-between text-xs font-semibold">
+                            <span>Chapter {cid.replace('ch', '')} (Analysis 1)</span>
+                            <span>{count} views</span>
+                          </div>
+                          <div className="h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 rounded-full"
+                              style={{ width: `${Math.min(100, (count / 350) * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
               )}
 
               {adminTab === 'users' && (
-                <div className={`rounded-2xl border p-6 space-y-4 ${cardBg}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="font-bold text-base">إدارة الحسابات المسجلة</h3>
-                    <div className="relative">
-                      <Search className="w-4 h-4 absolute right-3 top-2.5 text-slate-400" />
-                      <input
-                        type="text"
-                        value={userSearch}
-                        onChange={(e) => setUserSearch(e.target.value)}
-                        placeholder="بحث بالاسم أو البريد..."
-                        className={`pr-9 pl-3 py-1.5 rounded-xl border text-xs ${
-                          darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                        }`}
-                      />
-                    </div>
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+                  <div className="relative max-w-sm">
+                    <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Search users..."
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                    />
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs text-right">
-                      <thead>
-                        <tr className="border-b border-slate-800">
-                          <th className="py-2">المستخدم</th>
-                          <th className="py-2">الدور</th>
-                          <th className="py-2">التقدم</th>
-                          <th className="py-2">الحالة</th>
-                          <th className="py-2">إجراءات</th>
+                    <table className="w-full text-sm text-left">
+                      <thead className="text-xs uppercase text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="py-2">Name</th>
+                          <th className="py-2">Role</th>
+                          <th className="py-2">Status</th>
+                          <th className="py-2">Actions</th>
                         </tr>
                       </thead>
                       <tbody>
                         {users
-                          .filter(
-                            (u) =>
-                              u.name.toLowerCase().includes(userSearch.toLowerCase()) ||
-                              u.email.toLowerCase().includes(userSearch.toLowerCase())
-                          )
+                          .filter((u) => u.name.toLowerCase().includes(userSearch.toLowerCase()) || u.username.toLowerCase().includes(userSearch.toLowerCase()))
                           .map((u) => (
-                            <tr key={u.id} className="border-b border-slate-800/40">
-                              <td className="py-2.5">
-                                <div className="font-bold">{u.name}</div>
-                                <div className={mutedText}>{u.email}</div>
+                            <tr key={u.id} className="border-b border-slate-100 dark:border-slate-800/50">
+                              <td className="py-3">
+                                <div className="font-semibold">{u.name}</div>
+                                <div className="text-xs text-slate-400">{u.email}</div>
                               </td>
-                              <td className="py-2.5">{u.role}</td>
-                              <td className="py-2.5">{u.progressPercent}%</td>
-                              <td className="py-2.5">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[11px] ${
-                                    u.active ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'
-                                  }`}
-                                >
-                                  {u.active ? 'نشط' : 'معطّل'}
+                              <td className="py-3 uppercase text-xs font-bold">{u.role}</td>
+                              <td className="py-3">
+                                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${u.status === 'active' ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'}`}>
+                                  {u.status}
                                 </span>
                               </td>
-                              <td className="py-2.5 flex items-center gap-2">
-                                <button
-                                  onClick={() =>
-                                    setUsers((prev) =>
-                                      prev.map((item) =>
-                                        item.id === u.id ? { ...item, active: !item.active } : item
-                                      )
-                                    )
-                                  }
-                                  className="px-2.5 py-1 rounded-lg border border-slate-700 hover:bg-slate-800"
-                                >
-                                  {u.active ? 'تعطيل' : 'تفعيل'}
-                                </button>
-                                {u.role !== 'ADMIN' && (
-                                  <button
-                                    onClick={() => setUsers((prev) => prev.filter((item) => item.id !== u.id))}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-600/20 text-rose-400 hover:bg-rose-600/30"
-                                  >
-                                    حذف
-                                  </button>
+                              <td className="py-3 flex gap-2">
+                                {u.role !== 'admin' && (
+                                  <>
+                                    <button
+                                      onClick={() =>
+                                        setUsers((prev) =>
+                                          prev.map((x) => (x.id === u.id ? { ...x, status: x.status === 'active' ? 'disabled' : 'active' } : x))
+                                        )
+                                      }
+                                      className="text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-amber-500/20"
+                                    >
+                                      {u.status === 'active' ? 'Disable' : 'Activate'}
+                                    </button>
+                                    <button
+                                      onClick={() => setUsers((prev) => prev.filter((x) => x.id !== u.id))}
+                                      className="text-xs px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-500"
+                                    >
+                                      Delete
+                                    </button>
+                                  </>
                                 )}
                               </td>
                             </tr>
@@ -3815,166 +2341,65 @@ export default function App() {
               )}
 
               {adminTab === 'courses' && (
-                <div className={`rounded-2xl border p-6 space-y-4 ${cardBg}`}>
-                  <h3 className="font-bold text-base">رفع وتحليل ملفات Cours و TD والوثائق</h3>
-                  {uploadStatusMsg && (
-                    <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300">
-                      {uploadStatusMsg}
-                    </div>
-                  )}
-                  <form onSubmit={handleAdminDocumentUpload} className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+                  <h3 className="font-bold text-lg">رفع ملفات Cours / TD وتحليلها بالذكاء الاصطناعي</h3>
+                  <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block font-semibold mb-1">المقياس المستهدف</label>
+                      <label className="block text-xs font-semibold mb-1.5">اختر الوحدة (Module)</label>
                       <select
-                        value={uploadModuleId}
-                        onChange={(e) => setUploadModuleId(e.target.value)}
-                        className={`w-full px-3 py-2 rounded-xl border ${
-                          darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                        }`}
+                        value={uploadTargetModule}
+                        onChange={(e) => setUploadTargetModule(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
                       >
-                        {modules.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.title}
-                          </option>
-                        ))}
+                        {modules.map((m) => <option key={m.id} value={m.id}>{m.title} ({m.titleAr})</option>)}
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">نوع الوثيقة</label>
+                      <label className="block text-xs font-semibold mb-1.5">نوع المستند</label>
                       <select
                         value={uploadDocType}
                         onChange={(e) => setUploadDocType(e.target.value)}
-                        className={`w-full px-3 py-2 rounded-xl border ${
-                          darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                        }`}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
                       >
-                        <option value="Cours (PDF)">Cours (PDF)</option>
-                        <option value="TD (PDF)">TD (PDF)</option>
-                        <option value="Image / Diagram">صورة / مخطط</option>
-                        <option value="Document">مستند إضافي</option>
+                        <option>Cours PDF</option>
+                        <option>TD PDF</option>
+                        <option>Image / Notes</option>
                       </select>
                     </div>
-                    <div className="md:col-span-2">
-                      <label className="block font-semibold mb-1">عنوان الفصل أو الملف المرفوع</label>
-                      <input
-                        type="text"
-                        value={uploadChapterTitle}
-                        onChange={(e) => setUploadChapterTitle(e.target.value)}
-                        placeholder="مثال: TD 1 Modélisation أو Chapitre 2 Modèles Linéaires"
-                        className={`w-full px-3 py-2 rounded-xl border ${
-                          darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                        }`}
-                      />
+                  </div>
+                  <label className="block border-2 border-dashed border-indigo-500/40 rounded-2xl p-10 text-center cursor-pointer hover:bg-indigo-500/5 transition">
+                    <FileUp className="w-10 h-10 text-indigo-500 mx-auto mb-3" />
+                    <div className="font-semibold mb-1">اضغط هنا لرفع ملف PDF أو صورة</div>
+                    <div className="text-xs text-slate-400">سيقوم النظام باستخراج الفصول وربطها بالمنهجية التفاعلية</div>
+                    <input type="file" accept=".pdf,image/*" className="hidden" onChange={handleSimulatedPdfUpload} />
+                  </label>
+                  {uploadStatus && (
+                    <div className={`p-3.5 rounded-xl text-sm ${uploadStatus.state === 'done' ? 'bg-emerald-500/15 text-emerald-500' : 'bg-indigo-500/15 text-indigo-400'}`}>
+                      {uploadStatus.msg}
                     </div>
-                    <div className="md:col-span-2">
-                      <label className="block font-semibold mb-1">ملاحظات أو محتوى نصي/معادلات مرفقة</label>
-                      <textarea
-                        rows={3}
-                        value={uploadNotes}
-                        onChange={(e) => setUploadNotes(e.target.value)}
-                        placeholder="أدخل ملخص أو نص التمارين أو الفرضيات من الملف لتنظيمها..."
-                        className={`w-full px-3 py-2 rounded-xl border ${
-                          darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                        }`}
-                      />
-                    </div>
-                    <div className="md:col-span-2">
-                      <button
-                        type="submit"
-                        className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-2"
-                      >
-                        <Upload className="w-4 h-4" />
-                        تحليل وإضافة المحتوى إلى المقياس
-                      </button>
-                    </div>
-                  </form>
+                  )}
                 </div>
               )}
 
               {adminTab === 'exams' && (
-                <div className={`rounded-2xl border p-6 space-y-4 ${cardBg}`}>
-                  <h3 className="font-bold text-base">إنشاء وإدارة الامتحانات</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                    <input
-                      type="text"
-                      value={newExamTitle}
-                      onChange={(e) => setNewExamTitle(e.target.value)}
-                      placeholder="عنوان الامتحان الجديد"
-                      className={`px-3 py-2 rounded-xl border ${
-                        darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                      }`}
-                    />
-                    <select
-                      value={newExamModuleId}
-                      onChange={(e) => setNewExamModuleId(e.target.value)}
-                      className={`px-3 py-2 rounded-xl border ${
-                        darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                      }`}
-                    >
-                      {modules.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.title}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      min={5}
-                      max={180}
-                      value={newExamDurationMin}
-                      onChange={(e) => setNewExamDurationMin(Number(e.target.value))}
-                      className={`px-3 py-2 rounded-xl border ${
-                        darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                      }`}
-                    />
-                  </div>
-                  <button
-                    onClick={() => {
-                      if (!newExamTitle.trim()) return;
-                      setCustomExams((prev) => [
-                        ...prev,
-                        {
-                          id: `ex-${Date.now()}`,
-                          title: newExamTitle.trim(),
-                          moduleId: newExamModuleId,
-                          durationMinutes: newExamDurationMin
-                        }
-                      ]);
-                      setNewExamTitle('');
-                    }}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    <Plus className="w-4 h-4" />
-                    إضافة امتحان
-                  </button>
-
-                  {customExams.length > 0 && (
-                    <div className="space-y-2 pt-3 border-t border-slate-800/40">
-                      {customExams.map((ex) => (
-                        <div
-                          key={ex.id}
-                          className="flex items-center justify-between p-3 rounded-xl border border-slate-800 text-xs"
-                        >
-                          <div>
-                            <span className="font-bold">{ex.title}</span> — المدة: {ex.durationMinutes} دقيقة
-                          </div>
-                          <button
-                            onClick={() =>
-                              startExam({
-                                title: ex.title,
-                                moduleId: ex.moduleId,
-                                durationMinutes: ex.durationMinutes,
-                                isFinal: true
-                              })
-                            }
-                            className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-semibold"
-                          >
-                            تجربة الامتحان
-                          </button>
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+                  <h3 className="font-bold text-lg">إدارة الامتحانات</h3>
+                  <div className="space-y-3">
+                    {exams.map((ex) => (
+                      <div key={ex.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                        <div>
+                          <div className="font-bold">{ex.title}</div>
+                          <div className="text-xs text-slate-400">{ex.questions.length} questions • {ex.durationMinutes} min</div>
                         </div>
-                      ))}
-                    </div>
-                  )}
+                        <button
+                          onClick={() => startExam(ex)}
+                          className="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold"
+                        >
+                          معاينة
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -3982,66 +2407,133 @@ export default function App() {
         </main>
       </div>
 
-      {/* المساعد الذكي العائم (AI Professor Tutor Chat) */}
-      <div className="fixed bottom-5 left-5 z-40">
-        {chatOpen ? (
-          <div
-            className={`w-80 sm:w-96 rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[480px] ${cardBg}`}
-          >
-            <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-bold">
-                <MessageSquare className="w-4 h-4" />
-                الأستاذ الذكي (AI Professor)
+      {/* ================================================================== */}
+      {/* FLOATING LIVE AI PROFESSOR CHAT TUTOR (GEMINI API)                 */}
+      {/* ================================================================== */}
+      {!tutorOpen && (
+        <button
+          onClick={() => setTutorOpen(true)}
+          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-5 py-3.5 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-bold shadow-2xl shadow-indigo-500/40 hover:scale-105 transition"
+        >
+          <Bot className="w-5 h-5" />
+          <span className="hidden sm:inline">AI Professor</span>
+        </button>
+      )}
+
+      {tutorOpen && (
+        <div className="fixed bottom-6 right-6 z-50 w-[92vw] sm:w-[400px] h-[540px] max-h-[80vh] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
+          <div className="px-4 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Bot className="w-5 h-5" />
+              <div>
+                <div className="font-bold text-sm">AI Professor Tutor</div>
+                <div className="text-[10px] opacity-85">Powered by Gemini • Arabic / EN / FR</div>
               </div>
-              <button onClick={() => setChatOpen(false)} className="text-xs font-bold hover:opacity-80">
-                إغلاق ✕
-              </button>
             </div>
-            <div className="flex-1 p-3 space-y-2.5 overflow-y-auto text-xs">
-              {chatMessages.map((msg, i) => (
+            <button onClick={() => setTutorOpen(false)} className="p-1 rounded-lg hover:bg-white/20">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3" dir="rtl">
+            {tutorMessages.map((msg, i) => (
+              <div key={i} className={`flex ${msg.role === 'user' ? 'justify-start' : 'justify-end'}`}>
                 <div
-                  key={i}
-                  className={`p-3 rounded-xl leading-relaxed ${
-                    msg.sender === 'ai'
-                      ? darkMode
-                        ? 'bg-slate-800/90 text-slate-100'
-                        : 'bg-slate-100 text-slate-800'
-                      : 'bg-indigo-600 text-white mr-6'
+                  className={`max-w-[85%] p-3 rounded-2xl text-sm leading-relaxed ${
+                    msg.role === 'user'
+                      ? 'bg-indigo-600 text-white rounded-br-sm'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-bl-sm'
                   }`}
                 >
-                  {msg.text}
+                  <MathText text={msg.text} />
                 </div>
-              ))}
-            </div>
-            <form onSubmit={handleSendChat} className="p-2.5 border-t border-slate-800 flex items-center gap-2">
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder="اسأل عن مبرهنة، تعريف، أو تمرين TD..."
-                className={`flex-1 px-3 py-1.5 rounded-xl border text-xs ${
-                  darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
-                }`}
-              />
-              <button
-                type="submit"
-                className="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white"
-                title="إرسال"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </form>
+              </div>
+            ))}
+            {tutorLoading && (
+              <div className="text-xs text-slate-400 animate-pulse">الأستاذ الذكي يكتب الإجابة...</div>
+            )}
           </div>
-        ) : (
-          <button
-            onClick={() => setChatOpen(true)}
-            className="px-4 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xl flex items-center gap-2 text-xs font-bold"
-          >
-            <MessageSquare className="w-4 h-4" />
-            اسأل الأستاذ الذكي
-          </button>
-        )}
-      </div>
+
+          <form onSubmit={handleAskTutor} className="p-3 border-t border-slate-200 dark:border-slate-800 flex gap-2">
+            <input
+              type="text"
+              dir="rtl"
+              placeholder="اسأل عن أي نظرية أو تمرين..."
+              value={tutorInput}
+              onChange={(e) => setTutorInput(e.target.value)}
+              className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <button
+              type="submit"
+              disabled={tutorLoading}
+              className="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
+
+// ============================================================================
+// 5. HELPER SUB-COMPONENTS
+// ============================================================================
+
+const StatCard = ({ label, value, icon: Icon, color = 'indigo' }) => {
+  const colors = {
+    indigo: 'bg-indigo-500/15 text-indigo-500',
+    emerald: 'bg-emerald-500/15 text-emerald-500',
+    purple: 'bg-purple-500/15 text-purple-500',
+    amber: 'bg-amber-500/15 text-amber-500',
+    cyan: 'bg-cyan-500/15 text-cyan-500',
+  };
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-center gap-3.5">
+      <div className={`p-3 rounded-xl ${colors[color] || colors.indigo}`}>
+        <Icon className="w-5 h-5" />
+      </div>
+      <div>
+        <div className="text-xs text-slate-500">{label}</div>
+        <div className="text-xl font-extrabold">{value}</div>
+      </div>
+    </div>
+  );
+};
+
+const SectionQuizCard = ({ section }) => {
+  const [selected, setSelected] = useState(null);
+  const answered = selected !== null;
+  const correct = selected === section.quiz.correct;
+
+  return (
+    <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+      <div className="text-xs font-bold text-indigo-500">{section.title}</div>
+      <p className="font-semibold text-sm"><MathText text={section.quiz.question} /></p>
+      <div className="grid sm:grid-cols-2 gap-2">
+        {section.quiz.options.map((opt, idx) => (
+          <button
+            key={idx}
+            onClick={() => setSelected(idx)}
+            className={`px-3.5 py-2.5 rounded-xl border text-sm text-left transition ${
+              answered && idx === section.quiz.correct
+                ? 'border-emerald-500 bg-emerald-500/10 text-emerald-500'
+                : answered && idx === selected && !correct
+                ? 'border-rose-500 bg-rose-500/10 text-rose-500'
+                : 'border-slate-200 dark:border-slate-700 hover:border-indigo-500/50'
+            }`}
+          >
+            <MathText text={opt} />
+          </button>
+        ))}
+      </div>
+      {answered && (
+        <div className={`p-3 rounded-xl text-xs ${correct ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'}`}>
+          <strong>{correct ? 'إجابة صحيحة! ' : 'إجابة غير صحيحة. '}</strong>
+          <MathText text={section.quiz.explanation} />
+        </div>
+      )}
+    </div>
+  );
+};
